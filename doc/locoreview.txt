@@ -74,6 +74,7 @@ CONFIGURATION                                         *locoreview-config*
   default_author    nil
   base_branch       nil (auto-detect for diff-only adds)
   diff_only         false
+  ignore_whitespace false (true hides whitespace-only changes in ReviewPR)
   signs             { enabled = true, priority = 20 }
   picker            { enabled = true, backend = "auto" }
   keymaps           true (false disables; a table overrides individual maps)

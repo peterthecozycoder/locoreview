@@ -75,6 +75,9 @@ end
 -- Returns a list of FileDiff tables, or nil + error string.
 function M.parse(base_ref)
   local cmd
+  -- `ignore_whitespace` passes -w, so whitespace-only changes are not shown.
+  -- Hunk headers still refer to real file lines, so line numbers stay valid.
+  local ignore_ws = require("locoreview.config").get().ignore_whitespace
   if base_ref then
     -- Three-dot: changes from the merge-base of <ref> and HEAD up to HEAD.
     -- This mirrors what a GitHub PR shows.
@@ -84,6 +87,8 @@ function M.parse(base_ref)
     -- (staged + unstaged).  Equivalent to `git diff HEAD`.
     cmd = { "git", "diff", "--unified=3", "HEAD" }
   end
+
+  if ignore_ws then table.insert(cmd, 3, "-w") end
 
   local raw, err = run(cmd)
   if not raw then
