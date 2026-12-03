@@ -105,6 +105,7 @@ require("locoreview").setup({
   default_author = nil,
   base_branch = nil,           -- auto-detect for diff_only
   diff_only = false,
+  ignore_whitespace = false,   -- hide whitespace-only changes in :ReviewPR
   signs = { enabled = true, priority = 20 },
   picker = { enabled = true, backend = "auto" },
   keymaps = true,              -- false, or overrides such as { add = "<leader>ca" }

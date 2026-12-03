@@ -17,6 +17,7 @@ M.defaults = {
     backend = "auto",
   },
   diff_only = false,
+  ignore_whitespace = false,
 }
 
 local function deep_merge(base, override)
@@ -51,6 +52,10 @@ local VALID_PICKER_BACKEND = {
 
 function M.normalize(opts)
   local normalized = deep_merge(M.defaults, opts or {})
+
+  if type(normalized.ignore_whitespace) ~= "boolean" then
+    return nil, string.format("ignore_whitespace must be a boolean, got: %s", type(normalized.ignore_whitespace))
+  end
 
   if not types.SEVERITY[normalized.default_severity] then
     return nil, string.format("invalid default_severity: %s", tostring(normalized.default_severity))
