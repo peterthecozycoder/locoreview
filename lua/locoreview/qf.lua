@@ -49,20 +49,21 @@ function M.populate(items, filter)
     local row = 0
     for line in (content .. "\n"):gmatch("([^\n]*)\n") do
       row = row + 1
-      local id = line:match("^##%s+(RV%-%d+)%s*$")
+      local id = line:match("^###?%s+(RV%-%d+)%s*$")
       if id then review_lines[id] = row end
     end
   end
+  local resolve = require("locoreview.anchor").source_resolver()
   for _, item in ipairs(matched) do
-    local filename = item.file
+    local line, filename = resolve(item)
     if filename:sub(1, 1) ~= "/" then
       filename = root .. "/" .. filename
     end
-    local old = item.line_ref == "old"
+    local use_review = item.line_ref == "old" or not line
     table.insert(entries, {
-      filename = old and review_path or filename,
-      lnum = old and (review_lines[item.id] or 1) or item.line,
-      end_lnum = not old and item.end_line or nil,
+      filename = use_review and review_path or filename,
+      lnum = use_review and (review_lines[item.id] or 1) or line,
+      end_lnum = not use_review and item.end_line and line + item.end_line - item.line or nil,
       text = string.format("[%s][%s][%s] %s", item.id, item.severity, item.status, util.truncate(item.issue, 80)),
     })
   end

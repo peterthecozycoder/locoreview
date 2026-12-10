@@ -43,19 +43,77 @@ describe("PR review", function()
     commands.add_at = original_add
     assert.are.same({ "old.lua", 2, "old" }, added)
   end)
-  it("shows badges only on the matching side of a diff", function()
+  -- Use legacy comments here so card rendering also exercises existing review files.
+  local function save_comments(fields)
     local store = require("locoreview.store")
-    local items = store.insert({}, {
-      file = "old.lua", line = 2, line_ref = "old", severity = "medium", status = "open", issue = "Check removal",
-    })
+    local items = {}
+    for _, overrides in ipairs(fields) do
+      items = assert(store.insert(items, vim.tbl_extend("force", {
+        file = "new.lua", line = 2, severity = "medium", status = "open",
+      }, overrides)))
+    end
     assert.is_true(store.save(path, items))
     pr.refresh()
-    local ns = vim.api.nvim_get_namespaces()["locoreview.pr"]
-    local badges = {}
-    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, { details = true })) do
-      if mark[4].virt_text then table.insert(badges, mark[2]) end
+  end
+  local function cards_at(row)
+    local lines = {}
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, { row - 1, 0 }, { row - 1, -1 }, { details = true })) do
+      for _, line in ipairs(mark[4].virt_lines or {}) do
+        assert.is_falsy(mark[4].virt_lines_above)
+        table.insert(lines, table.concat(vim.tbl_map(function(chunk) return chunk[1] end, line)))
+      end
     end
-    assert.are.same({ 2 }, badges)
+    return table.concat(lines, "\n")
+  end
+  it("shows the removed-line comment below the old side only", function()
+    local before = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    save_comments({ { file = "old.lua", line_ref = "old", issue = "Check removal" } })
+    assert.matches("Check removal", cards_at(3), 1, true)
+    assert.are.equal("", cards_at(4))
+    assert.are.same(before, vim.api.nvim_buf_get_lines(0, 0, -1, false))
+  end)
+  it("stacks comments once at the last visible line of a range", function()
+    table.insert(files[1].hunks[1].lines, { type = "add", text = "+next", new_line = 3 })
+    save_comments({ { issue = "Range issue", end_line = 5 }, { issue = "Second issue", line = 3 } })
+    assert.are.equal("", cards_at(4))
+    for _, issue in ipairs({ "Range issue", "Second issue" }) do
+      local _, count = cards_at(5):gsub(issue, "")
+      assert.are.equal(1, count, issue)
+    end
+  end)
+  it("resolves from inside a range and collapses its body", function()
+    table.insert(files[1].hunks[1].lines, { type = "add", text = "+next", new_line = 3 })
+    save_comments({ { issue = "Range issue", end_line = 3 } })
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    press("f")
+    assert.are.equal("fixed", require("locoreview.store").load(path)[1].status)
+    assert.is_truthy(cards_at(5):match("%S"))
+    assert.is_nil(cards_at(5):find("Range issue", 1, true))
+  end)
+  it("lets the reviewer choose which stacked comment to resolve", function()
+    save_comments({ { issue = "First issue" }, { issue = "Second issue" } })
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    local original = vim.ui.select
+    vim.ui.select = function(items, options, callback)
+      local label = options.format_item(items[2])
+      assert.matches("RV-0002", label, 1, true)
+      assert.matches("Second issue", label, 1, true)
+      callback(items[2])
+    end
+    local ok, err = pcall(press, "f")
+    vim.ui.select = original
+    assert(ok, err)
+    local items = require("locoreview.store").load(path)
+    assert.are.equal("open", items[1].status)
+    assert.are.equal("fixed", items[2].status)
+  end)
+  it("edits a single comment directly from its diff line", function()
+    save_comments({ { issue = "Original" } })
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    press("e")
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, { "Revised" })
+    vim.fn.maparg("<C-s>", "n", false, true).callback()
+    assert.are.equal("Revised", require("locoreview.store").load(path)[1].issue)
   end)
   it("manages removed-line comments directly from the diff", function()
     local store = require("locoreview.store")

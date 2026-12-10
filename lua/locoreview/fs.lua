@@ -115,11 +115,31 @@ function M.write(path, content)
   return false
 end
 
+-- Serialize plugin writers across Neovim processes, including first creation.
+function M.with_lock(path, callback)
+  if not ensure_parent_dir(path) then return nil, "unable to create review directory" end
+  local lock = path .. ".lock"
+  local fd, err, code
+  for attempt = 1, 26 do
+    fd, err, code = vim.uv.fs_open(lock, "wx", 384)
+    if fd or code ~= "EEXIST" then break end
+    if attempt < 26 then vim.uv.sleep(10) end
+  end
+  if not fd then return nil, "unable to lock review file: " .. tostring(err) end
+  local ok, result, detail = pcall(callback)
+  vim.uv.fs_close(fd)
+  vim.uv.fs_unlink(lock)
+  if not ok then return nil, result end
+  return result, detail
+end
+
 function M.ensure_file(path, initial_content)
   if M.exists(path) then
     return true
   end
-  return M.write(path, initial_content or "# Review Comments\n\n")
+  return M.with_lock(path, function()
+    return M.exists(path) or M.write(path, initial_content or "# Review Comments\n\n")
+  end)
 end
 
 return M

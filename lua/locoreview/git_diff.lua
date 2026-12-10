@@ -78,11 +78,11 @@ function M.parse(base_ref)
   if base_ref then
     -- Three-dot: changes from the merge-base of <ref> and HEAD up to HEAD.
     -- This mirrors what a GitHub PR shows.
-    cmd = { "git", "diff", "--unified=3", base_ref .. "...HEAD" }
+    cmd = { "git", "-c", "core.quotePath=false", "diff", "--find-renames", "--unified=3", "--no-color", base_ref .. "...HEAD" }
   else
     -- Default: everything that differs between HEAD and the working tree
     -- (staged + unstaged).  Equivalent to `git diff HEAD`.
-    cmd = { "git", "diff", "--unified=3", "HEAD" }
+    cmd = { "git", "-c", "core.quotePath=false", "diff", "--find-renames", "--unified=3", "--no-color", "HEAD" }
   end
 
   local raw, err = run(cmd)
@@ -139,12 +139,12 @@ function M.parse(base_ref)
           current.status = "binary"
         elseif line:match("^%-%-%- ") then
           -- "--- a/path" → strip "--- " (4) then optional "a/" prefix
-          local path = line:sub(5)
+          local path = line:sub(5):gsub("\t$", "")
           if path:match("^a/") then path = path:sub(3) end
           if path ~= "/dev/null" then current.old_file = path end
         elseif line:match("^%+%+%+ ") then
           -- "+++ b/path" → strip "+++ " (4) then optional "b/" prefix
-          local path = line:sub(5)
+          local path = line:sub(5):gsub("\t$", "")
           if path:match("^b/") then path = path:sub(3) end
           if path ~= "/dev/null" then current.file = path end
         end

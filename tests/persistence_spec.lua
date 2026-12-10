@@ -17,6 +17,32 @@ describe("comment persistence", function()
     assert.is_true(store.save(path, items))
     assert.are.same(items, store.load(path))
   end)
+  it("reuses an earlier commit section and preserves legacy and edited comments", function()
+    local first, second = string.rep("a", 40), string.rep("b", 40)
+    local items = item("Legacy comment")
+    for _, revision in ipairs({ first, second, first }) do
+      items = assert(store.insert(items, { commit = revision, file = "a.lua", line = 1,
+        severity = "medium", status = "open", issue = "Heading in comment:\n### RV-9999" }))
+    end
+    assert(store.save(path, items))
+    assert(store.mutate(path, "RV-0002", store.transition, "fixed"))
+    local saved = assert(store.load(path))
+    assert.are.equal(4, #saved)
+    assert.is_nil(saved[1].commit)
+    assert.are.equal(first, saved[2].commit)
+    assert.are.equal("fixed", saved[2].status)
+    assert.are.equal(second, saved[3].commit)
+    assert.are.equal(items[4].issue, saved[4].issue)
+    assert.are.equal(first, saved[4].commit)
+    local _, sections = fs.read(path):gsub("## Commit ", "")
+    assert.are.equal(2, sections)
+  end)
+  it("round-trips exact source context including Markdown syntax and whitespace", function()
+    local items = item()
+    items[1].anchor = { selected = { "  requested_change:  " }, before = { "---", "" }, after = { "## RV-1234", "λ" } }
+    assert.is_true(store.save(path, items))
+    assert.are.same(items, store.load(path))
+  end)
   it("does not overwrite unsaved review-buffer edits", function()
     assert.is_true(store.save(path, item()))
     buf = vim.fn.bufadd(path)
@@ -45,6 +71,44 @@ describe("comment persistence", function()
     assert.is_false(ok)
     assert.are.equal("original", fs.read(path))
   end)
+  it("serializes overlapping saves from two Neovim processes", function()
+    local worker = [[
+      vim.opt.rtp:append(vim.env.REVIEW_ROOT)
+      local store = require("locoreview.store")
+      local path, name = vim.env.REVIEW_PATH, vim.env.REVIEW_WORKER
+      vim.fn.writefile({}, path .. name)
+      assert(vim.wait(5000, function()
+        return vim.fn.filereadable(path .. "A") == 1 and vim.fn.filereadable(path .. "B") == 1
+      end, 5))
+      local save = store.save
+      store.save = function(...)
+        vim.uv.sleep(50)
+        return save(...)
+      end
+      assert(store.add(path, { file = "a", line = 1, severity = "low", status = "open", issue = name }))
+    ]]
+    local processes = {}
+    for _, name in ipairs({ "A", "B" }) do
+      local command = "local ok,err=pcall(function() " .. worker
+        .. " end); if not ok then print(err); vim.cmd('cquit 1') end"
+      table.insert(processes, vim.system({ vim.v.progpath, "--headless", "-u", "NONE", "-i", "NONE",
+        "-c", "lua " .. command, "-c", "qa!" }, {
+        env = { REVIEW_ROOT = vim.fn.getcwd(), REVIEW_PATH = path, REVIEW_WORKER = name },
+      }))
+    end
+    for _, process in ipairs(processes) do
+      local result = process:wait(10000)
+      assert.are.equal(0, result.code, result.stderr)
+    end
+    local items = assert(store.load(path))
+    assert.are.equal(2, #items)
+    assert.are.equal("RV-0001", items[1].id)
+    assert.are.equal("RV-0002", items[2].id)
+    assert.are_not.equal(items[1].issue, items[2].issue)
+    vim.fn.delete(path .. "A")
+    vim.fn.delete(path .. "B")
+  end)
+
   it("rejects invalid line ranges", function()
     for _, fields in ipairs({ { line = 0 }, { line = 1.5 }, { end_line = 0 }, { end_line = "bad" } }) do
       local items = store.update(item(), "RV-0001", fields)

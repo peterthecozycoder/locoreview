@@ -2,8 +2,9 @@ local M = {}
 
 local fs = require("locoreview.fs")
 local types = require("locoreview.types")
-local ITEM_HEADER_PATTERN = "^##%s+RV%-%d+%s*$"
-local ITEM_ID_PATTERN = "^##%s+(RV%-%d+)%s*$"
+local LEGACY_HEADER = "^##%s+RV%-%d+%s*$"
+local GROUPED_HEADER = "^###%s+RV%-%d+%s*$"
+local ITEM_ID_PATTERN = "^###?%s+(RV%-%d+)%s*$"
 local SEPARATOR_PATTERN = "^%-%-%-%s*$"
 
 local function split_lines(text)
@@ -30,7 +31,7 @@ local function unescape_line(line)
   if line:sub(1, 1) ~= "\\" then return line end
   local rest = line:sub(2)
   if rest:match("^\\") or rest:match("^%-%-%-%s*$")
-    or rest:match("^##%s+RV%-%d+%s*$") or rest:match("^requested_change:%s*$") then
+    or rest:match("^###?%s+RV%-%d+%s*$") or rest:match("^requested_change:%s*$") then
     return rest
   end
   return line
@@ -44,14 +45,15 @@ local function parse_scalar_line(line)
   return key, value
 end
 
-local function parse_item(lines, start_i)
+local function parse_item(lines, start_i, commit)
   local header = lines[start_i]
   local id = header:match(ITEM_ID_PATTERN)
   if not id then
     return nil, nil, string.format("line %d: malformed item header", start_i)
   end
 
-  local item = { id = id }
+  local header_pattern = commit and GROUPED_HEADER or LEGACY_HEADER
+  local item = { id = id, commit = commit }
   local i = start_i + 1
 
   while i <= #lines and lines[i]:match("^%s*$") do
@@ -64,7 +66,7 @@ local function parse_item(lines, start_i)
       i = i + 1
       break
     end
-    if line:match(ITEM_HEADER_PATTERN) or line:match(SEPARATOR_PATTERN) then
+    if line:match(header_pattern) or line:match(SEPARATOR_PATTERN) then
       return nil, nil, string.format("line %d: missing required field: issue", i)
     end
 
@@ -77,7 +79,7 @@ local function parse_item(lines, start_i)
 
   local issue_lines = {}
   while i <= #lines and not lines[i]:match("^requested_change:%s*$") do
-    if lines[i]:match(ITEM_HEADER_PATTERN) or lines[i]:match(SEPARATOR_PATTERN) then
+    if lines[i]:match(header_pattern) or lines[i]:match(SEPARATOR_PATTERN) then
       break
     end
     table.insert(issue_lines, unescape_line(lines[i]))
@@ -95,7 +97,7 @@ local function parse_item(lines, start_i)
         i = i + 1
         break
       end
-      if lines[i]:match(ITEM_HEADER_PATTERN) then
+      if lines[i]:match(header_pattern) then
         break
       end
       table.insert(requested_change_lines, unescape_line(lines[i]))
@@ -119,6 +121,12 @@ local function parse_item(lines, start_i)
     item.end_line = nil
   elseif item.end_line ~= nil then
     item.end_line = tonumber(item.end_line) or item.end_line
+  end
+
+  if item.anchor then
+    local ok, anchor = pcall(vim.json.decode, item.anchor)
+    if not ok then return nil, nil, id .. ": invalid content anchor" end
+    item.anchor = anchor
   end
 
   if item.author == "" then
@@ -173,14 +181,17 @@ function M.parse(content)
   end
 
   local items = {}
-  local seen = {}
+  local seen, commit = {}, nil
   i = i + 1
 
   while i <= #lines do
     if lines[i]:match("^%s*$") or lines[i]:match(SEPARATOR_PATTERN) then
       i = i + 1
-    elseif lines[i]:match(ITEM_HEADER_PATTERN) then
-      local item, next_i, err = parse_item(lines, i)
+    elseif lines[i]:match("^## Commit [%da-f]+$") then
+      commit = lines[i]:match("^## Commit ([%da-f]+)$")
+      i = i + 1
+    elseif lines[i]:match(commit and GROUPED_HEADER or LEGACY_HEADER) then
+      local item, next_i, err = parse_item(lines, i, commit)
       if not item then
         return nil, err
       end

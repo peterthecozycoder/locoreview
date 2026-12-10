@@ -13,6 +13,11 @@ local function branch_exists(branch)
   return vim.v.shell_error == 0
 end
 
+function M.head()
+  local out = run_list({ "git", "rev-parse", "--verify", "HEAD" })
+  return out and out[1]
+end
+
 function M.repo_root()
   local out = vim.fn.systemlist({ "git", "rev-parse", "--show-toplevel" })
   if vim.v.shell_error ~= 0 then

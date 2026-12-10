@@ -56,6 +56,8 @@ DIFF REVIEW                                           *locoreview-diff*
 
   c         Add a comment on the current diff line.
   K         Read and manage comments on that line.
+  e / f     Edit or resolve/reopen. Choose a comment if several share a line.
+  r         Attach a displaced or legacy comment to the current diff line.
   L         Browse repository comments.
   ]f / [f   Next / previous file.
   ]c / [c   Next / previous hunk.
@@ -65,7 +67,15 @@ DIFF REVIEW                                           *locoreview-diff*
   q         Close.
 
 Untracked files are not part of the diff. Removed-line comments are anchored
-to the old path and revision. Line numbers do not track subsequent source edits.
+to the old side. New comments store the selected text and nearby context.
+Boxes appear below the last visible line of each comment. Refresh resolves
+their positions without rewriting review.md. "Outside this diff" entries
+support c to continue the review and go to visit the line. For "Needs reattachment", move to a replacement line and press r.
+Legacy comments retain their saved line numbers until explicitly reattached.
+The first add at a new HEAD creates a commit section in the same review file.
+Edits keep each comment in its original section. Concurrent plugin saves use
+a short-lived review.md.lock beside the configured file. If a writer crashes
+and leaves the lock, remove it after confirming no session is saving.
 
 CONFIGURATION                                         *locoreview-config*
 

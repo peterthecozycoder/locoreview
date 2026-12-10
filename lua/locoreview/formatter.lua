@@ -12,7 +12,7 @@ local function append_block(lines, key, text)
     for line in (value .. "\n"):gmatch("([^\n]*)\n") do
       -- Escape structural markers so multiline Markdown cannot split an item.
       if line:match("^\\") or line:match("^%-%-%-%s*$")
-        or line:match("^##%s+RV%-%d+%s*$") or line:match("^requested_change:%s*$") then
+        or line:match("^###?%s+RV%-%d+%s*$") or line:match("^requested_change:%s*$") then
         line = "\\" .. line
       end
       table.insert(lines, line)
@@ -29,12 +29,23 @@ function M.format(items)
     return id_number(a.id) < id_number(b.id)
   end)
 
-  local lines = { "# Review Comments", "" }
+  -- Keep legacy comments at the top. Revisiting a commit reuses its section.
+  local sections, groups = { "" }, { [""] = {} }
   for _, item in ipairs(sorted) do
-    table.insert(lines, "## " .. item.id)
+    local key = item.commit or ""
+    if not groups[key] then
+      groups[key] = {}
+      table.insert(sections, key)
+    end
+    table.insert(groups[key], item)
+  end
+  local lines = { "# Review Comments", "" }
+  local function append_item(item)
+    table.insert(lines, (item.commit and "### " or "## ") .. item.id)
     table.insert(lines, "file: " .. tostring(item.file or ""))
     table.insert(lines, "line: " .. tostring(item.line or ""))
     table.insert(lines, "end_line: " .. (item.end_line and tostring(item.end_line) or ""))
+    if item.anchor then table.insert(lines, "anchor: " .. vim.json.encode(item.anchor)) end
     if item.line_ref == "old" then
       table.insert(lines, "line_ref: old")
     end
@@ -52,6 +63,13 @@ function M.format(items)
     table.insert(lines, "")
   end
 
+  for _, key in ipairs(sections) do
+    if key ~= "" then
+      table.insert(lines, "## Commit " .. key)
+      table.insert(lines, "")
+    end
+    for _, item in ipairs(groups[key]) do append_item(item) end
+  end
   return table.concat(lines, "\n")
 end
 

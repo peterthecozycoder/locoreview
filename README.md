@@ -70,6 +70,8 @@ the merge base. Untracked files are not included in Git's diff.
 | --- | --- |
 | `c` | Add a comment on the diff line |
 | `K` | Read and manage comments on the diff line |
+| `e` / `f` | Edit or resolve/reopen a comment. Choose one when several share the line |
+| `r` | Reattach a displaced or legacy comment to the current diff line |
 | `L` | Browse repository comments |
 | `]f` / `[f` | Next / previous file |
 | `]c` / `[c` | Next / previous hunk |
@@ -78,9 +80,25 @@ the merge base. Untracked files are not included in Git's diff.
 | `?` | Help |
 | `q` | Close |
 
-Removed-line comments retain their old path and revision marker. They are shown
-on the removed side of the diff, not on an unrelated line in the current file.
-Comments use fixed line numbers; they do not automatically follow later edits.
+Comments appear in boxes below the code. A range has one box at its last visible
+line, and its actions work throughout the range. Resolved comments show a summary.
+
+New comments save the selected text and up to three nearby lines on each side
+in `review.md`. On refresh, locoreview uses that context to follow moved code
+and Git-detected renames across commits. Removed-line comments stay on the old
+side. Refreshing preserves the original anchor on disk.
+
+**Outside this diff** means the code still exists beyond the visible hunks.
+Press `c` on that entry to add another comment or `go` to see the code. **Needs reattachment** means the code changed,
+disappeared, or has multiple equally plausible matches. Move to the replacement
+diff line and press `r` to attach the comment there, or press `c` on the entry
+to add a follow-up using the original anchor. Earlier review files keep
+their line-number behavior until you reattach their comments.
+
+After a commit, keep using the same `review.md`. The first comment you save
+at the new HEAD starts a commit section. Further comments at that HEAD share
+the section, and editing an older comment keeps it in its original section.
+Comments created before commit sections were introduced keep their IDs.
 
 ## Commands
 

@@ -70,15 +70,19 @@ function M.refresh(items)
   local show_virtual = cfg.signs and cfg.signs.virtual_text == true
   local priority = (cfg.signs and cfg.signs.priority) or DEFAULT_PRIORITY
 
+  local resolve = require("locoreview.anchor").source_resolver()
   local per_file = {}
   for _, item in ipairs(last_items) do
     if item.line_ref ~= "old" and (item.status == "open" or item.status == "blocked") then
-      local abs = root .. "/" .. item.file
-      per_file[abs] = per_file[abs] or {}
-      for lnum = item.line, (item.end_line or item.line) do
-        local existing = per_file[abs][lnum]
-        if not existing or (existing.status == "open" and item.status == "blocked") then
-          per_file[abs][lnum] = item
+      local first, file = resolve(item)
+      if first then
+        local abs = root .. "/" .. file
+        per_file[abs] = per_file[abs] or {}
+        for lnum = first, first + (item.end_line or item.line) - item.line do
+          local existing = per_file[abs][lnum]
+          if not existing or (existing.item.status == "open" and item.status == "blocked") then
+            per_file[abs][lnum] = { item = item, first = first }
+          end
         end
       end
     end
@@ -89,13 +93,14 @@ function M.refresh(items)
       local abs = vim.api.nvim_buf_get_name(bufnr)
       local lines = per_file[abs]
       if lines then
-        for line, item in pairs(lines) do
+        for line, entry in pairs(lines) do
+          local item = entry.item
           vim.fn.sign_place(0, GROUP, sign_for_status(item.status), bufnr, {
             lnum = line,
             priority = priority,
           })
 
-          if show_virtual and ns and line == item.line then
+          if show_virtual and ns and line == entry.first then
             vim.api.nvim_buf_set_extmark(bufnr, ns, line - 1, 0, {
               virt_text = { { "review: " .. util.truncate(item.issue, 60), "Comment" } },
               virt_text_pos = "eol",

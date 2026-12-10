@@ -6,19 +6,26 @@ local ui = require("locoreview.ui")
 local util = require("locoreview.util")
 local AUTO_BACKENDS = { "telescope", "fzf_lua", "snacks" }
 
+local function location_label(item, resolve)
+  local line, file = resolve(item)
+  return string.format("%s:%d", file, line or item.line)
+end
+
 local function to_entries(items)
   local entries = {}
+  local resolve = require("locoreview.anchor").source_resolver()
   for _, item in ipairs(items or {}) do
     local age = util.format_age(item.created_at)
     local age_str = age ~= "" and (" " .. age) or ""
+    local location = location_label(item, resolve)
     local display = string.format(
-      "%s %s:%d [%s][%s]%s %s",
-      item.id, item.file, item.line, item.severity, item.status,
+      "%s %s [%s][%s]%s %s",
+      item.id, location, item.severity, item.status,
       age_str, util.truncate(item.issue, 60)
     )
     local ordinal = string.format(
       "%s %s %s %s %s %s",
-      item.id, item.file, item.severity, item.status,
+      item.id, location, item.severity, item.status,
       item.issue, item.requested_change or ""
     )
     table.insert(entries, {
@@ -32,7 +39,7 @@ end
 
 local function make_preview_lines(item)
   local lines = {
-    string.format("  %s   %s:%d", item.id, item.file, item.line),
+    string.format("  %s   %s", item.id, location_label(item, require("locoreview.anchor").source_resolver())),
     string.format("  Status: %-10s  Severity: %s", item.status, item.severity),
     "",
     "  Issue:",
@@ -51,8 +58,11 @@ local function make_preview_lines(item)
 end
 
 local function jump_to(item)
-  if item.line_ref == "old" then
-    require("locoreview.commands").show_at(item.file, item.line, "old")
+  local line, file = require("locoreview.anchor").source_resolver()(item)
+  if item.line_ref == "old" or not line then
+    require("locoreview.comment_view").open(require("locoreview.fs").review_file_path(), {
+      file = file, line = item.line, side = item.line_ref, ids = { [item.id] = { file = file, line = line } },
+    })
     return true
   end
   local root = git.repo_root()
@@ -61,8 +71,8 @@ local function jump_to(item)
     return false
   end
   if vim.bo.buftype ~= "" then vim.cmd("tabnew") end
-  vim.cmd("edit " .. vim.fn.fnameescape(root .. "/" .. item.file))
-  vim.api.nvim_win_set_cursor(0, { item.line, 0 })
+  vim.cmd("edit " .. vim.fn.fnameescape(root .. "/" .. file))
+  vim.api.nvim_win_set_cursor(0, { line, 0 })
   return true
 end
 
