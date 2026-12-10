@@ -6,6 +6,7 @@ local plugin = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fn.fnamemodify(a
 vim.opt.runtimepath:prepend(plugin)
 local fs = require("locoreview.fs")
 local runs = require("locoreview.runs")
+local transcript = require("locoreview.transcript")
 local command = {}
 for i = 3, #arg do table.insert(command, arg[i]) end
 
@@ -45,7 +46,30 @@ if exit_code == nil then
 else
   input:close()
 end
-while exit_code == nil do vim.wait(60000, function() return exit_code ~= nil end, 100) end
+-- stdout and stderr still go directly to the original log, even if the
+-- optional human-readable copy cannot be written.
+local path = dir .. "/transcript.log"
+local writer = io.open(path, "wb")
+local state, offset = transcript.new(), 0
+repeat
+  if exit_code == nil then vim.wait(200, function() return exit_code ~= nil end, 50) end
+  if writer then
+    local at_end
+    repeat
+      local data
+      data, at_end = transcript.read(dir .. "/output.log", offset, 256 * 1024)
+      offset = offset + #data
+      local formatted = transcript.feed(state, data, exit_code ~= nil and at_end)
+      if formatted ~= "" and not (writer:write(formatted) and writer:flush()) then
+        writer:close()
+        writer = nil
+        os.remove(path)
+        break
+      end
+    until at_end
+  end
+until exit_code ~= nil
+if writer then writer:close() end
 local ctx = { dir = vim.fs.dirname(vim.fs.dirname(dir)) }
 ctx.registry = ctx.dir .. "/active-runs.json"
 run.exit_code, run.signal = exit_code, signal

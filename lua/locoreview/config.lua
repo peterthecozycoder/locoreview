@@ -4,7 +4,11 @@ local types = require("locoreview.types")
 
 M.defaults = {
   review_file = "review.md",
-  agents = {},
+  agents = {
+    { name = "Codex", command = { "codex", "-a", "never", "exec", "--trust", "--sandbox", "workspace-write", "--json", "-" } },
+    { name = "Cursor", command = { "cursor-agent", "-p", "--force", "--trust", "--output-format", "stream-json" } },
+    { name = "Claude", command = { "claude", "-p", "--permission-mode", "acceptEdits", "--verbose", "--output-format", "stream-json" } },
+  },
   base_branch = nil,
   keymaps = true,
   default_severity = "medium",
@@ -23,7 +27,7 @@ M.defaults = {
 local function deep_merge(base, override)
   local out = util.deepcopy(base or {})
   for key, value in pairs(override or {}) do
-    if type(value) == "table" and type(out[key]) == "table" then
+    if type(value) == "table" and type(out[key]) == "table" and not vim.islist(out[key]) then
       out[key] = deep_merge(out[key], value)
     else
       out[key] = util.deepcopy(value)

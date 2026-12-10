@@ -7,6 +7,7 @@ local api = vim.api
 
 describe("background agent handoff", function()
   local tmp, root, ctx, previous_state, previous_cwd, previous_select, previous_input
+  local previous_path
   local agent = { name = "Scout", command = { "sh", "-c",
     'cat >/dev/null; echo "working in $PWD"; while [ ! -e release ]; do sleep 0.05; done; echo "checked" >&2' } }
   local ids = { "RV-0001", "RV-0002" }
@@ -22,6 +23,7 @@ describe("background agent handoff", function()
   before_each(function()
     previous_cwd, previous_state = vim.fn.getcwd(), vim.env.XDG_STATE_HOME
     previous_select = vim.ui.select
+    previous_path = vim.env.PATH
     previous_input = vim.ui.input
     tmp = vim.fn.tempname()
     vim.fn.mkdir(tmp .. "/checkout", "p")
@@ -46,6 +48,7 @@ describe("background agent handoff", function()
   after_each(function()
     vim.ui.select = previous_select
     vim.ui.input = previous_input
+    vim.env.PATH = previous_path
     pr.close()
     vim.fn.writefile({}, root .. "/release")
     vim.wait(5000, function() return #assert(runs.registry(ctx)).runs == 0 end, 20)
@@ -110,8 +113,54 @@ describe("background agent handoff", function()
     assert.matches("interrupted", lines())
   end)
 
-  it("previews and submits the checked comments from either pane without configured agents", function()
+  it("launches a preset and displays its live and saved patches in the runs view", function()
     config.setup({})
+    local bin = tmp .. "/bin"
+    vim.fn.mkdir(bin, "p")
+    vim.fn.writefile({
+      "#!/bin/sh", "cat >/dev/null",
+      [[printf '%s\n' '{"type":"tool_call","subtype":"completed","tool_call":{"editToolCall":{"args":{"path":"work.txt"},"result":{"success":{"diffString":"@@ -1 +1 @@\n-one\n+two"}}}}}']],
+      "while [ ! -f release ]; do sleep 0.05; done",
+    }, bin .. "/cursor-agent")
+    assert(vim.uv.fs_chmod(bin .. "/cursor-agent", 493))
+    vim.env.PATH = bin .. ":" .. previous_path
+    vim.ui.select = function(choices, opts, choose)
+      assert.are.equal("Cursor", opts.format_item(choices[2]))
+      assert.are.equal("Custom command…", opts.format_item(choices[4]))
+      choose(choices[2])
+    end
+    pr.open()
+    key("H")
+    key("<C-r>")
+    local dir = runs.directory(ctx, 1)
+    wait_until(function() return (fs.read(dir .. "/transcript.log") or ""):find("+two", 1, true) ~= nil end)
+    assert.matches('"tool_call"', fs.read(dir .. "/output.log"), 1, true)
+    assert.matches("Edit  work.txt\n@@ -1 +1 @@\n-one\n+two", fs.read(dir .. "/transcript.log"), 1, true)
+    key("A")
+    assert.matches("+two", lines(), 1, true)
+    key("<CR>")
+    assert.matches("@@ -1 +1 @@\n-one\n+two", lines(), 1, true)
+    local marks = vim.inspect(api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true }))
+    assert.matches("DiffAdd", marks)
+    assert.matches("DiffDelete", marks)
+    key("r")
+    assert.matches('"editToolCall"', lines(), 1, true)
+    key("r")
+    assert.is_nil(lines():find('"editToolCall"', 1, true))
+    key("D")
+    assert.is_true(pr.is_open())
+    assert.matches("+two", lines(), 1, true)
+    vim.fn.writefile({}, root .. "/release")
+    wait_until(function() return #runs.registry(ctx).runs == 0 end)
+    vim.fn.delete(dir .. "/transcript.log") -- Earlier runs only have output.log.
+    key("A")
+    assert.matches("+two", lines(), 1, true)
+    key("<CR>")
+    assert.matches("@@ -1 +1 @@\n-one\n+two", lines(), 1, true)
+  end)
+
+  it("previews and submits the checked comments from either pane without configured agents", function()
+    config.setup({ agents = {} })
     pr.open()
     local owner = api.nvim_get_current_win()
     key("H")

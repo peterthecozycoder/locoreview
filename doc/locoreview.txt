@@ -78,9 +78,10 @@ preview below the checklist updates as you toggle comments. <Tab> switches
 between the checklist and preview. Use j/k to scroll the preview. From
 either pane, <C-s> copies the preview, and <C-c>, <Esc>, or q cancels.
 
-<C-r> submits the checked comments from either pane. With no agents
-configured, enter an executable and its arguments for this run, quoting
-arguments with spaces. One configured agent launches immediately. Choose
+<C-r> submits the checked comments from either pane. By default, choose
+Codex, Cursor, Claude or "Custom command…" (quote arguments with spaces).
+Setting agents = {} prompts for a custom command on each run.
+One configured agent launches immediately. Choose
 a name if several commands are configured. On launch, the prompt gains
 the agent name and run number and refreshes active assignments. Each command
 reads its handoff on stdin. It receives the review file, comment IDs, diff
@@ -90,12 +91,17 @@ already held by an active run asks for confirmation.
 
 The latest handoff writes assigned_to on the selected Markdown comments.
 The diff shows that name and animates visible active assignments. Use A to
-see the latest output, then <CR> for the full handoff and live output.
+see the latest activity, then <CR> for the full handoff and a live transcript.
+Tool events show commands, paths and results. Available patches show colored
+hunks, additions and deletions. Use r to toggle raw output or D to open the
+current checkout diff, including changes from other runs.
 Use q or <Esc> to go back. Closing Neovim leaves the worker running.
 Comment status is managed separately with f.
 
 Each checkout has its own directory in stdpath('state')/locoreview/.
 It contains active-runs.json and runs/<id>/{run.json,prompt.md,output.log}.
+New runs also write transcript.log. Use tail -f transcript.log from a run
+directory to follow the readable output in a terminal.
 
 Untracked files are not part of the diff. Removed-line comments are anchored
 to the old side. New comments store the selected text and nearby context.
@@ -111,7 +117,7 @@ and leaves the lock, remove it after confirming no session is saving.
 CONFIGURATION                                         *locoreview-config*
 
   review_file       "review.md"
-  agents            {} (list of named noninteractive commands)
+  agents            Codex, Cursor, Claude presets (a supplied list replaces them)
   default_severity  "medium" (low, medium, high)
   default_author    nil
   base_branch       nil (auto-detect for diff-only adds)

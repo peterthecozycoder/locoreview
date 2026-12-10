@@ -2,6 +2,8 @@ local M = {}
 local api, uv = vim.api, vim.uv
 local fs = require("locoreview.fs")
 local runs = require("locoreview.runs")
+local transcript = require("locoreview.transcript")
+local ns = api.nvim_create_namespace("locoreview.transcript")
 
 local function duration(run)
   local seconds = math.max(0, (run.ended or os.time()) - run.started)
@@ -9,24 +11,42 @@ local function duration(run)
   return ("%dm %02ds"):format(math.floor(seconds / 60), seconds % 60)
 end
 
-local function read_log(path, offset, limit)
-  local fd = uv.fs_open(path, "r", 0)
-  if not fd then return "" end
-  local size = uv.fs_fstat(fd).size
-  offset = offset or math.max(0, size - limit)
-  local data = uv.fs_read(fd, math.min(limit, math.max(size - offset, 0)), offset)
-  uv.fs_close(fd)
-  return data or ""
-end
-
 local function clean(text)
   return (text:gsub("\27%[[%d;?]*[ -/]*[@-~]", ""):gsub("\r\n", "\n"):gsub("\r", "\n"))
+end
+
+local function preview(dir, run)
+  local log
+  if uv.fs_stat(dir .. "/transcript.log") then
+    log = transcript.read(dir .. "/transcript.log", nil, 4096)
+  else
+    local data, _, start = transcript.read(dir .. "/output.log", nil, 64 * 1024)
+    -- The first bytes of a tail read can belong to a much larger JSON event.
+    if start > 0 then data = data:match("^[^\n]*\n(.*)") or "" end
+    log = transcript.feed(transcript.new(), data, run.status ~= "running")
+  end
+  return clean(log):match("([^\n]+)\n*$") or run.detail or ""
+end
+
+local function diff_highlight(line, hunk)
+  if line:match("^@@") or line:match("^```diff%s*$") then return "DiffChange", true end
+  if line:match("^diff %-%-git ") or line:match("^%-%-%- ") or line:match("^%+%+%+ ") then
+    return "Title", false
+  end
+  if hunk then
+    local prefix = line:sub(1, 1)
+    if prefix == "+" then return "DiffAdd", true end
+    if prefix == "-" then return "DiffDelete", true end
+    if prefix == " " or prefix == "\\" then return nil, true end
+  end
+  return nil, false
 end
 
 function M.open(owner, ctx)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   local win, detail, offset, row_ids, registry_text
+  local decoder, raw, hunk
   local has_active = false
   local records, previews = {}, {}
   local function layout()
@@ -39,7 +59,7 @@ function M.open(owner, ctx)
     end
     return { relative = "win", win = owner, width = w, height = h, style = "minimal", border = "rounded",
       row = math.max(0, math.floor((height - h) / 2) - 1), col = math.max(0, math.floor((width - w) / 2) - 1),
-      title = title, title_pos = "center", footer = detail and " q back " or " Enter open · q close ", footer_pos = "right" }
+      title = title, title_pos = "center", footer = detail and (" r " .. (raw and "formatted" or "raw") .. " · D checkout diff · q back ") or " Enter open · q close ", footer_pos = "right" }
   end
   win = api.nvim_open_win(buf, true, layout())
   vim.wo[win].cursorline = true
@@ -69,8 +89,7 @@ function M.open(owner, ctx)
       row_ids[#lines] = run.id
       if run.id == selected then target = #lines end
       if not previews[run.id] or run.status == "running" then
-        local log = clean(read_log(runs.directory(ctx, run.id) .. "/output.log", nil, 4096))
-        previews[run.id] = log:match("([^\n]+)\n*$") or run.detail or ""
+        previews[run.id] = preview(runs.directory(ctx, run.id), run)
       end
       if previews[run.id] ~= "" then
         table.insert(lines, "      " .. previews[run.id])
@@ -85,13 +104,25 @@ function M.open(owner, ctx)
   local function render_detail()
     local dir = runs.directory(ctx, detail.id)
     detail = runs.record(dir) or detail
-    local data = read_log(dir .. "/output.log", offset, 256 * 1024)
-    if data ~= "" then
+    local data, at_end = transcript.read(dir .. "/output.log", offset, 256 * 1024)
+    offset = offset + #data
+    local output = raw and data or transcript.feed(decoder, data, at_end and detail.status ~= "running")
+    if output ~= "" then
       local last = api.nvim_buf_line_count(buf)
       local follow = api.nvim_win_get_cursor(win)[1] == last
       local partial = api.nvim_buf_get_lines(buf, last - 1, last, false)[1]
-      set_lines(last - 1, vim.split(partial .. clean(data), "\n", { plain = true }))
-      offset = offset + #data
+      local rows = vim.split(partial .. clean(output), "\n", { plain = true })
+      api.nvim_buf_clear_namespace(buf, ns, last - 1, -1)
+      set_lines(last - 1, rows)
+      if not raw then
+        local in_hunk = hunk
+        for i, row in ipairs(rows) do
+          if i == #rows then hunk = in_hunk end -- This last line can still grow.
+          local group
+          group, in_hunk = diff_highlight(row, in_hunk)
+          if group then api.nvim_buf_set_extmark(buf, ns, last + i - 2, 0, { line_hl_group = group }) end
+        end
+      end
       if follow then api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(buf), 0 }) end
     end
     api.nvim_win_set_config(win, layout())
@@ -103,27 +134,39 @@ function M.open(owner, ctx)
     if not detail then return close() end
     local selected = detail.id
     detail = nil
+    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
     vim.wo[win].wrap = false
     api.nvim_win_set_config(win, layout())
     render_list(selected)
   end
   local opts = { buffer = buf, silent = true, nowait = true }
   for _, key in ipairs({ "q", "<Esc>" }) do vim.keymap.set("n", key, back, opts) end
+  local function open_output()
+    offset, decoder, hunk = 0, transcript.new(), false
+    local dir = runs.directory(ctx, detail.id)
+    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+    vim.wo[win].wrap = true
+    local lines = { "Started " .. os.date("%Y-%m-%d %H:%M:%S %Z", detail.started), "", "Handoff", "" }
+    vim.list_extend(lines, vim.split(fs.read(dir .. "/prompt.md") or "", "\n", { plain = true }))
+    vim.list_extend(lines, { "", raw and "Raw output" or "Output", "" })
+    set_lines(0, lines)
+    api.nvim_win_set_cursor(win, { #lines, 0 })
+    render_detail()
+  end
   vim.keymap.set("n", "<CR>", function()
     if detail then return end
     local id = row_ids[api.nvim_win_get_cursor(win)[1]]
     if not id then return end
-    local dir = runs.directory(ctx, id)
-    detail = runs.record(dir)
+    detail = runs.record(runs.directory(ctx, id))
+    if detail then raw = false; open_output() end
+  end, opts)
+  vim.keymap.set("n", "r", function()
+    if detail then raw = not raw; open_output() end
+  end, opts)
+  vim.keymap.set("n", "D", function()
     if not detail then return end
-    offset = 0
-    vim.wo[win].wrap = true
-    local lines = { "Started " .. os.date("%Y-%m-%d %H:%M:%S %Z", detail.started), "", "Handoff", "" }
-    vim.list_extend(lines, vim.split(fs.read(dir .. "/prompt.md") or "", "\n", { plain = true }))
-    vim.list_extend(lines, { "", "Output", "" })
-    set_lines(0, lines)
-    api.nvim_win_set_cursor(win, { #lines, 0 })
-    render_detail()
+    close()
+    require("locoreview.pr_view").open()
   end, opts)
   render_list()
   local timer = vim.fn.timer_start(750, function()

@@ -189,7 +189,7 @@ function M.open(owner, entries, path, ctx, active, on_launch)
       on_launch()
       ui.notify(("Started %s #%d on %s"):format(agent.name, run.id, table.concat(selected, ", ")))
     end
-    if #agents == 0 then
+    local function custom_command()
       vim.ui.input({ prompt = "Agent command for this run (reads stdin): ", completion = "shellcmd" }, function(command)
         if not command or vim.trim(command) == "" then return end
         local argv, err = command_args(command)
@@ -199,10 +199,17 @@ function M.open(owner, entries, path, ctx, active, on_launch)
         if not options then return ui.notify(invalid, vim.log.levels.WARN) end
         launch(options.agents[1])
       end)
+    end
+    if #agents == 0 then
+      custom_command()
     elseif #agents == 1 then
       launch(agents[1])
     else
-      vim.ui.select(agents, { prompt = "Run handoff with", format_item = function(agent) return agent.name end }, launch)
+      local custom = { name = "Custom command…" }
+      local choices = vim.list_extend(vim.list_slice(agents), { custom })
+      vim.ui.select(choices, { prompt = "Run handoff with", format_item = function(agent) return agent.name end }, function(agent)
+        if agent == custom then custom_command() else launch(agent) end
+      end)
     end
   end
   for _, pane in ipairs({ buf, preview_buf }) do

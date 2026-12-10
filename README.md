@@ -96,9 +96,9 @@ comment, or `a` to select or clear all. The **Prompt preview** below the
 checklist updates with your selection. Press **Tab** to read and scroll it,
 and **Tab** again to return to the checklist.
 
-**Ctrl-R Submit** runs the handoff from either pane. If you haven't configured
-an agent, enter a noninteractive command for this run. It receives the prompt
-on stdin. Quote arguments that contain spaces. **Ctrl-S** copies the preview
+**Ctrl-R Submit** opens the agent picker from either pane. Choose Codex,
+Cursor, Claude, or **Custom command…** for a one-off command. Each command
+receives the prompt on stdin. Quote arguments that contain spaces. **Ctrl-S** copies the preview
 to the clipboard. **Ctrl-C**, `q`, or **Esc** closes the handoff.
 
 New comments save the selected text and up to three nearby lines on each side
@@ -120,9 +120,22 @@ Comments created before commit sections were introduced keep their IDs.
 
 ### Run a background agent
 
-Add a noninteractive command to your Lua configuration. Replace
-`my-review-agent` with an executable that reads its task from standard input.
-Each argument is a separate string in the command list.
+The built-in presets use these local CLI commands. Install and sign in to the
+CLI you want to run.
+
+| Agent | Command |
+| --- | --- |
+| Codex | `codex -a never exec --trust --sandbox workspace-write --json -` |
+| Cursor | `cursor-agent -p --force --trust --output-format stream-json` |
+| Claude | `claude -p --permission-mode acceptEdits --verbose --output-format stream-json` |
+
+The Codex preset grants project trust and workspace writes and runs without
+approval prompts. Cursor uses its force and trust flags. Claude accepts file
+edits according to its `acceptEdits` permission mode.
+
+Setting `agents` replaces the preset list. A single configured agent launches
+directly. Use `agents = {}` to enter a command on each handoff. For a custom
+command, give the executable and each argument as separate strings.
 
 ```lua
 require("locoreview").setup({
@@ -145,13 +158,19 @@ confirmation. The latest handoff sets `assigned_to` in the review file.
 Use `f` in the diff when you want to resolve the comment.
 
 Diff cards show the assignee and a small spinner during an active run.
-Press **A** or click **Runs** for the list and latest output. **Enter** opens
-the original handoff and live stdout/stderr. **q** returns to the list and
-then to the diff. Runs continue after closing Neovim.
+Press **A** or click **Runs** for the list and latest activity. **Enter** opens
+the handoff and live transcript. It shows assistant messages, tool names,
+commands, results and errors. Edits with patch hunks or before-and-after text
+appear as highlighted diffs. Some events, including Codex file-change events,
+only identify the changed paths. Press **D** for the current checkout diff,
+which includes tracked changes from all runs and your own edits.
+**r** toggles raw output and **q** goes back. Runs continue after closing Neovim.
 
 Run history lives under `stdpath("state")/locoreview/<checkout-key>/`.
 The checkout's `active-runs.json` lists current work. Each
-`runs/<id>/` directory holds `run.json`, `prompt.md`, and `output.log`.
+`runs/<id>/` directory holds `run.json`, `prompt.md`, raw `output.log`, and
+a readable `transcript.log` for new runs. From that directory,
+`tail -f transcript.log` follows the formatted output in a terminal.
 Neovim sessions opened in the same checkout share this history.
 
 ## Commands
