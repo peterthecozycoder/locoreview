@@ -7,6 +7,7 @@ local git_diff = require("locoreview.git_diff")
 local fs = require("locoreview.fs")
 local store = require("locoreview.store")
 local ui = require("locoreview.ui")
+local runs = require("locoreview.runs")
 
 local state = { buf = nil, win = nil, base = nil, rows = {}, files = {}, hunks = {} }
 local ns = vim.api.nvim_create_namespace("locoreview.pr")
@@ -91,15 +92,113 @@ end
 
 local card_ns = vim.api.nvim_create_namespace("locoreview.pr.cards")
 
-local function draw_cards()
-  if not M.is_open() then return end
-  local width = vim.api.nvim_win_get_width(state.win) - vim.fn.getwininfo(state.win)[1].textoff
-  vim.api.nvim_buf_clear_namespace(state.buf, card_ns, 0, -1)
-  for row, items in pairs(state.cards or {}) do
-    local lines = {}
-    for _, item in ipairs(items) do card.append(lines, item, width) end
-    vim.api.nvim_buf_set_extmark(state.buf, card_ns, row - 1, 0, { virt_lines = lines })
+local frames = { "⠋", "⠙", "⠹", "⠸" }
+
+local function winbar(count)
+  local status = count > 0 and (" (%d active)"):format(count) or ""
+  return " Diff review  ·  %@v:lua.require'locoreview.pr_view'.show_handoff@H Agent handoff%T"
+    .. "  ·  %@v:lua.require'locoreview.pr_view'.show_runs@A Runs" .. status .. "%T"
+    .. "  ·  %@v:lua.require'locoreview.pr_view'.show_help@? Commands%T"
+end
+
+local function assignment(item)
+  local label = item.assigned_to or ""
+  local run = state.active[item.id]
+  if run then
+    if label ~= "" and label ~= run.agent then label = label .. " · " .. run.agent
+    else label = run.agent end
+    label = ("%s · %s #%d running"):format(label, frames[state.frame], run.id)
   end
+  return label ~= "" and (" · " .. label) or ""
+end
+
+local function draw_row(row)
+  local cache = state.row_frames[row]
+  if cache and cache[state.frame] then
+    vim.api.nvim_buf_set_extmark(state.buf, card_ns, row - 1, 0, cache[state.frame])
+    return
+  end
+  local items = state.cards[row]
+  local opts = { id = row }
+  if items then
+    opts.virt_lines = {}
+    for _, item in ipairs(items) do card.append(opts.virt_lines, item, state.width, assignment(item)) end
+  else
+    local label = assignment(state.rows[row].comments[1])
+    if label == "" then
+      vim.api.nvim_buf_del_extmark(state.buf, card_ns, row)
+      return
+    end
+    opts.virt_text = { { label, "DiagnosticInfo" } }
+  end
+  if cache then cache[state.frame] = opts end
+  vim.api.nvim_buf_set_extmark(state.buf, card_ns, row - 1, 0, opts)
+end
+
+local function stop_animation()
+  if state.animation then vim.fn.timer_stop(state.animation); state.animation = nil end
+end
+
+local function visible_active()
+  local visible = {}
+  if M.is_open() and vim.api.nvim_win_get_tabpage(state.win) == vim.api.nvim_get_current_tabpage() then
+    local view = vim.fn.getwininfo(state.win)[1]
+    for row in pairs(state.row_frames or {}) do
+      if row >= view.topline and row <= view.botline then table.insert(visible, row) end
+    end
+  end
+  return visible
+end
+
+local function update_animation()
+  if #visible_active() == 0 then return stop_animation() end
+  if state.animation then return end
+  state.animation = vim.fn.timer_start(250, function()
+    local rows = visible_active()
+    if #rows == 0 then return stop_animation() end
+    state.frame = state.frame % #frames + 1
+    for _, row in ipairs(rows) do draw_row(row) end
+  end, { ["repeat"] = -1 })
+end
+
+local function draw_cards()
+  if not M.is_open() or not state.positions then return end
+  state.width = vim.api.nvim_win_get_width(state.win) - vim.fn.getwininfo(state.win)[1].textoff
+  vim.api.nvim_buf_clear_namespace(state.buf, card_ns, 0, -1)
+  state.row_frames = {}
+  local rows = {}
+  for id, entry in pairs(state.positions) do
+    rows[entry.row] = true
+    if state.active[id] then state.row_frames[entry.row] = {} end
+  end
+  for row in pairs(rows) do draw_row(row) end
+  update_animation()
+end
+
+local function sync_runs(force)
+  local ctx = state.ctx
+  if not M.is_open() or not ctx then return end
+  local stat = vim.uv.fs_stat(ctx.registry)
+  local stamp = stat and table.concat({ stat.ino, stat.mtime.sec, stat.mtime.nsec, stat.size }, "/") or ""
+  if not force and state.registry_stamp == stamp and not runs.has_interrupted_run(state.registry_runs or {}) then return end
+  local registry, err = runs.registry(ctx)
+  if registry and runs.has_interrupted_run(registry.runs) then registry, err = runs.reconcile(ctx) end
+  if not registry then
+    ui.notify(err, vim.log.levels.ERROR)
+    registry = { runs = {} }
+  end
+  state.registry_stamp, state.registry_runs = stamp, registry.runs
+  state.active = runs.by_comment(registry.runs, ctx.review_file)
+  vim.wo[state.win].winbar = winbar(#registry.runs)
+  if not force then
+    -- Another editor can change ownership without changing this diff.
+    for _, item in ipairs(store.load(ctx.review_file) or {}) do
+      local entry = state.positions[item.id]
+      if entry then entry.item.assigned_to = item.assigned_to end
+    end
+  end
+  if state.update_handoff then state.update_handoff(state.active) end
+  draw_cards()
 end
 
 local function attach_maps()
@@ -121,6 +220,8 @@ local function attach_maps()
   map("f", function() act(false) end, "Resolve or reopen comment")
   map("r", reattach, "Reattach comment here")
   map("L", function() vim.cmd("ReviewList") end, "Browse all review comments")
+  map("H", M.show_handoff, "Agent handoff")
+  map("A", M.show_runs, "Agent runs")
   map("go", function()
     local loc = location()
     if not loc or not loc.line then return end
@@ -159,6 +260,31 @@ function M.show_help()
   if M.is_open() then state.help() end
 end
 
+function M.show_handoff()
+  if not M.is_open() then return end
+  if state.handoff_win and vim.api.nvim_win_is_valid(state.handoff_win) then
+    vim.api.nvim_set_current_win(state.handoff_win)
+    return
+  end
+  local entries = vim.tbl_values(state.positions or {})
+  if #entries == 0 then return ui.notify("No review comments to hand off") end
+  table.sort(entries, function(a, b)
+    if a.row == b.row then return a.order < b.order end
+    return a.row < b.row
+  end)
+  sync_runs(false)
+  state.handoff_win, state.update_handoff = require("locoreview.handoff").open(
+    state.win, entries, state.review_file, state.ctx, state.active, function() sync_runs(false) end)
+end
+
+function M.show_runs()
+  if not M.is_open() or not state.ctx then return end
+  if state.runs_win and vim.api.nvim_win_is_valid(state.runs_win) then
+    return vim.api.nvim_set_current_win(state.runs_win)
+  end
+  state.runs_win = require("locoreview.run_view").open(state.win, state.ctx)
+end
+
 function M.refresh(items)
   if not M.is_open() then return end
   local files, err = git_diff.parse(state.base)
@@ -166,8 +292,9 @@ function M.refresh(items)
     ui.notify(err, vim.log.levels.ERROR)
     return
   end
+  local root = fs.repo_root()
+  local path = fs.review_file_path(root)
   if not items then
-    local path = fs.review_file_path()
     if path and fs.exists(path) then
       items, err = store.load(path)
       if not items then
@@ -179,8 +306,18 @@ function M.refresh(items)
     end
   end
   local lines, highlights, rows_by_side = {}, {}, {}
+  local ctx = runs.context(root, path, state.base)
+  if state.ctx and not vim.deep_equal(state.ctx, ctx) then
+    for _, key in ipairs({ "handoff_win", "runs_win" }) do
+      if state[key] and vim.api.nvim_win_is_valid(state[key]) then vim.api.nvim_win_close(state[key], true) end
+    end
+    state.update_handoff = nil
+  end
   state.rows, state.files, state.hunks = {}, {}, {}
   state.positions, state.reattachable = {}, {}
+  state.review_file = path
+  state.ctx = ctx
+  state.active, state.frame = {}, 1
   local function append(text, hl, loc)
     table.insert(lines, text)
     if hl then table.insert(highlights, { #lines - 1, hl }) end
@@ -224,10 +361,9 @@ function M.refresh(items)
   local resolve = anchor.resolver(state.base, false)
   local read_legacy
   state.cards = {}
-  for _, item in ipairs(items) do
+  for order, item in ipairs(items) do
     local side = item.line_ref
     local first, file, contents = resolve(item)
-    state.positions[item.id] = { file = file, line = first }
     local last_row
     if first then
       local rows = rows_by_side[side .. ":" .. file] or {}
@@ -258,6 +394,7 @@ function M.refresh(items)
           content = first and contents or nil,
           snapshot = first and (side == "old" or state.base) and contents or nil })
     end
+    state.positions[item.id] = { file = file, line = first, row = last_row or #lines, order = order, item = item }
     if not first or not item.anchor then table.insert(state.reattachable, item) end
   end
   local cursor = vim.api.nvim_win_get_cursor(state.win)
@@ -268,7 +405,7 @@ function M.refresh(items)
   for _, entry in ipairs(highlights) do
     vim.api.nvim_buf_set_extmark(state.buf, ns, entry[1], 0, { line_hl_group = entry[2] })
   end
-  draw_cards()
+  if state.ctx then sync_runs(true) else draw_cards() end
   vim.api.nvim_win_set_cursor(state.win, { math.min(cursor[1], #lines), 0 })
 end
 
@@ -285,9 +422,22 @@ function M.open(base)
     vim.bo[state.buf].bufhidden = "wipe"
     vim.bo[state.buf].swapfile = false
     vim.wo[state.win].wrap = false
-    vim.api.nvim_create_autocmd("WinResized", { buffer = state.buf, callback = draw_cards })
+    local group = vim.api.nvim_create_augroup("locoreview_run_status", { clear = true })
+    vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_cards })
+    vim.api.nvim_create_autocmd({ "WinScrolled", "TabEnter" }, { group = group, callback = update_animation })
+    vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = stop_animation })
+    local poll = vim.fn.timer_start(1000, function()
+      if M.is_open() and vim.api.nvim_win_get_tabpage(state.win) == vim.api.nvim_get_current_tabpage() then
+        sync_runs(false)
+      end
+    end, { ["repeat"] = -1 })
+    vim.api.nvim_create_autocmd("BufWipeout", { group = group, buffer = state.buf, once = true, callback = function()
+      vim.fn.timer_stop(poll)
+      stop_animation()
+      vim.api.nvim_del_augroup_by_id(group)
+    end })
     attach_maps()
-    vim.wo[state.win].winbar = " Diff review  ·  %@v:lua.require'locoreview.pr_view'.show_help@? Commands%T"
+    vim.wo[state.win].winbar = winbar(0)
   end
   M.refresh()
 end

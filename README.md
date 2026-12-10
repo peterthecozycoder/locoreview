@@ -77,6 +77,8 @@ the same line. The comment list has its own `?` reference.
 | `e` / `f` | Edit or resolve/reopen a comment. Choose one when several share the line |
 | `r` | Reattach a displaced or legacy comment to the current diff line |
 | `L` | Browse repository comments |
+| `H` | Select comments for an agent handoff |
+| `A` | Browse active and past agent runs for this checkout |
 | `]f` / `[f` | Next / previous file |
 | `]c` / `[c` | Next / previous hunk |
 | `go` | Open the source in a new tab (current-revision lines only) |
@@ -86,6 +88,13 @@ the same line. The comment list has its own `?` reference.
 
 Comments appear in boxes below the code. A range has one box at its last visible
 line, and its actions work throughout the range. Resolved comments show a summary.
+
+To hand feedback to an agent, press `H` or click **H Agent handoff** at the top
+of the diff. Every comment starts checked, including resolved comments and
+comments outside the visible hunks. Use `j`/`k` to move, **Space** to toggle a
+comment, or `a` to select or clear all. **Ctrl-S** copies a ready-to-paste
+prompt with the selected IDs and review-file path to the system clipboard and
+returns to the diff. **Ctrl-C**, `q`, or **Esc** cancels.
 
 New comments save the selected text and up to three nearby lines on each side
 in `review.md`. On refresh, locoreview uses that context to follow moved code
@@ -103,6 +112,42 @@ After a commit, keep using the same `review.md`. The first comment you save
 at the new HEAD starts a commit section. Further comments at that HEAD share
 the section, and editing an older comment keeps it in its original section.
 Comments created before commit sections were introduced keep their IDs.
+
+### Run a background agent
+
+Add a noninteractive command to your Lua configuration. Replace
+`my-review-agent` with an executable that reads its task from standard input.
+Each argument is a separate string in the command list.
+
+```lua
+require("locoreview").setup({
+  agents = {
+    { name = "Scout", command = { "my-review-agent" } },
+  },
+})
+```
+
+In `:ReviewPR`, press **H**, select comments, and press **Ctrl-R**. A single
+configured agent starts immediately. With multiple agents, choose one from
+the menu. **Ctrl-S** still copies the handoff. The launched command edits
+the current checkout and receives the selected IDs, absolute review-file
+path, diff comparison, and path to the shared active-runs registry.
+
+Several runs can work in the same checkout. Each handoff names other active
+runs and their comments and files. Agents are asked to recheck the registry
+and current source before editing. An exact comment overlap asks for
+confirmation. The latest handoff sets `assigned_to` in the review file.
+Use `f` in the diff when you want to resolve the comment.
+
+Diff cards show the assignee and a small spinner during an active run.
+Press **A** or click **Runs** for the list and latest output. **Enter** opens
+the original handoff and live stdout/stderr. **q** returns to the list and
+then to the diff. Runs continue after closing Neovim.
+
+Run history lives under `stdpath("state")/locoreview/<checkout-key>/`.
+The checkout's `active-runs.json` lists current work. Each
+`runs/<id>/` directory holds `run.json`, `prompt.md`, and `output.log`.
+Neovim sessions opened in the same checkout share this history.
 
 ## Commands
 

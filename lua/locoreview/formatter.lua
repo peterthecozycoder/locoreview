@@ -52,6 +52,7 @@ function M.format(items)
     table.insert(lines, "severity: " .. tostring(item.severity or ""))
     table.insert(lines, "status: " .. tostring(item.status or ""))
     table.insert(lines, "author: " .. (item.author or ""))
+    if item.assigned_to then table.insert(lines, "assigned_to: " .. item.assigned_to) end
     table.insert(lines, "created_at: " .. tostring(item.created_at or ""))
     table.insert(lines, "updated_at: " .. tostring(item.updated_at or ""))
     table.insert(lines, "")

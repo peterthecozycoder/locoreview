@@ -1,6 +1,6 @@
 describe("PR review", function()
   local pr, path, files, added
-  local original_parse
+  local original_parse, clipboard_file
   local function press(key)
     for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
       if map.lhs == key then return map.callback() end
@@ -28,11 +28,18 @@ describe("PR review", function()
     pr.close()
     require("locoreview.git_diff").parse = original_parse
     vim.fn.delete(path)
+    if clipboard_file then
+      vim.fn.delete(clipboard_file)
+      clipboard_file = nil
+      vim.cmd("unlet! g:clipboard g:loaded_clipboard_provider")
+      vim.cmd("runtime autoload/provider/clipboard.vim")
+    end
   end)
   it("advertises commands and opens a bottom panel without moving the diff cursor", function()
     local owner = vim.api.nvim_get_current_win()
     local hint = vim.api.nvim_eval_statusline(vim.wo[owner].winbar, { winid = owner, use_winbar = true })
     assert.matches("? Commands", hint.str, 1, true)
+    assert.matches("H Agent handoff", hint.str, 1, true)
     vim.api.nvim_win_set_cursor(owner, { 4, 0 })
     press("?")
     local panel = vim.api.nvim_get_current_win()
@@ -43,7 +50,7 @@ describe("PR review", function()
     assert.is_table(cfg.border)
     local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
     local text = table.concat(lines, "\n")
-    for _, action in ipairs({ "Add comment", "Manage comments", "Reattach", "Open source", "Next hunk", "Close review" }) do
+    for _, action in ipairs({ "Add comment", "Manage comments", "Agent handoff", "Reattach", "Open source", "Next hunk", "Close review" }) do
       assert.matches(action, text, 1, true)
     end
     assert.is_true(cfg.height >= #lines)
@@ -78,6 +85,65 @@ describe("PR review", function()
     assert.is_true(store.save(path, items))
     pr.refresh()
   end
+  it("copies all or selected IDs in diff order and returns to the same cursor", function()
+    clipboard_file = vim.fn.tempname()
+    local copy, paste = { "tee", clipboard_file }, { "cat", clipboard_file }
+    vim.g.clipboard = {
+      name = "test clipboard", cache_enabled = 0,
+      copy = { ["+"] = copy, ["*"] = copy }, paste = { ["+"] = paste, ["*"] = paste },
+    }
+    vim.cmd("unlet! g:loaded_clipboard_provider")
+    vim.cmd("runtime autoload/provider/clipboard.vim")
+    local function keys(sequence)
+      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(sequence, true, false, true), "mx", false)
+    end
+    save_comments({
+      { file = "absent.lua", issue = "Needs reattachment", status = "blocked" },
+      { issue = "Range\nMore details", end_line = 3 },
+      { file = "old.lua", line_ref = "old", issue = "Check removal", status = "fixed" },
+      { file = "README.md", line = 1, issue = "Outside this diff", status = "wontfix" },
+    })
+    local saved = vim.fn.readfile(path)
+    local owner = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_cursor(owner, { 4, 2 })
+    keys("H")
+    local panel = vim.api.nvim_get_current_win()
+    assert.are.equal(owner, vim.api.nvim_win_get_config(panel).win)
+    assert.matches("4 of 4 selected", vim.api.nvim_win_get_config(panel).title[1][1])
+    assert.matches("[x] RV-0003  L2 (old)  fixed", vim.api.nvim_get_current_line(), 1, true)
+    keys("<C-s>")
+    local full = vim.fn.getreg("+")
+    assert.matches("RV-0003, RV-0002, RV-0001, RV-0004", full, 1, true)
+    assert.matches(path, full, 1, true)
+    assert.are.equal(owner, vim.api.nvim_get_current_win())
+    assert.are.same({ 4, 2 }, vim.api.nvim_win_get_cursor(owner))
+
+    keys("Ha<C-s>") -- An empty selection keeps the picker open and the clipboard intact.
+    assert.are_not.equal(owner, vim.api.nvim_get_current_win())
+    assert.are.equal(full, vim.fn.getreg("+"))
+    keys("a<Space>j")
+    assert.matches("[x] RV-0002  L2–3", vim.api.nvim_get_current_line(), 1, true)
+    keys("j<Space>k<C-s>")
+    local partial = vim.fn.getreg("+")
+    assert.matches("RV-0002, RV-0004", partial, 1, true)
+    assert.is_nil(partial:find("RV-0001", 1, true))
+    assert.is_nil(partial:find("RV-0003", 1, true))
+    for _, cancel in ipairs({ "<C-c>", "q", "<Esc>" }) do
+      keys("H")
+      assert.matches("4 of 4 selected", vim.api.nvim_win_get_config(0).title[1][1])
+      keys("a" .. cancel)
+      assert.are.equal(owner, vim.api.nvim_get_current_win())
+      assert.are.same({ 4, 2 }, vim.api.nvim_win_get_cursor(owner))
+      assert.are.equal(partial, vim.fn.getreg("+"))
+    end
+    assert.are.same(saved, vim.fn.readfile(path))
+  end)
+  it("keeps an empty review in the diff without creating a file", function()
+    local owner = vim.api.nvim_get_current_win()
+    press("H")
+    assert.are.equal(owner, vim.api.nvim_get_current_win())
+    assert.are.equal(0, vim.fn.filereadable(path))
+  end)
   local function cards_at(row)
     local lines = {}
     for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, { row - 1, 0 }, { row - 1, -1 }, { details = true })) do

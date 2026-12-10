@@ -2,7 +2,7 @@ local M = {}
 
 -- Virtual lines ignore 'wrap'. Measure terminal cells so borders also align
 -- for wide characters, and expand tabs before computing the padding.
-function M.append(lines, item, width)
+function M.append(lines, item, width, assignment)
   local inner = math.max(2, math.min(76, width - 6))
   local function row(text, group)
     table.insert(lines, { { "  │ ", "Comment" }, { text, group },
@@ -28,7 +28,7 @@ function M.append(lines, item, width)
     end
   end
   table.insert(lines, { { "  ╭" .. string.rep("─", inner + 2) .. "╮", "Comment" } })
-  body(item.id .. " · " .. item.status .. " · " .. item.severity, "DiagnosticInfo")
+  body(item.id .. " · " .. item.status .. " · " .. item.severity .. (assignment or ""), "DiagnosticInfo")
   if item.status == "open" or item.status == "blocked" then
     body(item.issue, "Normal")
     if item.requested_change ~= "" then body("Requested change: " .. item.requested_change, "Normal") end

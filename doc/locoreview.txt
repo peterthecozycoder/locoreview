@@ -59,6 +59,8 @@ DIFF REVIEW                                           *locoreview-diff*
   e / f     Edit or resolve/reopen. Choose a comment if several share a line.
   r         Attach a displaced or legacy comment to the current diff line.
   L         Browse repository comments.
+  H         Open Agent handoff (also clickable in the winbar).
+  A         Open active and past agent runs (also clickable in the winbar).
   ]f / [f   Next / previous file.
   ]c / [c   Next / previous hunk.
   go        Open current-revision source in a new tab.
@@ -68,6 +70,28 @@ DIFF REVIEW                                           *locoreview-diff*
 
 Command panels open at the bottom of the active review view. Use j/k to scroll
 in short windows and ?, <Esc>, or q to return to the review.
+
+Agent handoff opens with all comments checked in diff order, including
+resolved comments and comments outside the hunks. Use j/k to move between
+comments, <Space> to toggle one, and a to select or clear all. <C-s> copies
+a prompt with the selected IDs and configured review-file path to the system
+clipboard and returns to the diff. <C-c>, <Esc>, or q cancels.
+
+With agents configured, <C-r> launches the checked comments in the current
+checkout. Choose a name if several commands are configured. Each command
+reads its handoff on stdin. It receives the review file, comment IDs, diff
+comparison and absolute path to active-runs.json. The registry lists
+concurrent runs and their assigned files and comments. Selecting a comment
+already held by an active run asks for confirmation.
+
+The latest handoff writes assigned_to on the selected Markdown comments.
+The diff shows that name and animates visible active assignments. Use A to
+see the latest output, then <CR> for the full handoff and live output.
+Use q or <Esc> to go back. Closing Neovim leaves the worker running.
+Comment status is managed separately with f.
+
+Each checkout has its own directory in stdpath('state')/locoreview/.
+It contains active-runs.json and runs/<id>/{run.json,prompt.md,output.log}.
 
 Untracked files are not part of the diff. Removed-line comments are anchored
 to the old side. New comments store the selected text and nearby context.
@@ -83,6 +107,7 @@ and leaves the lock, remove it after confirming no session is saving.
 CONFIGURATION                                         *locoreview-config*
 
   review_file       "review.md"
+  agents            {} (list of named noninteractive commands)
   default_severity  "medium" (low, medium, high)
   default_author    nil
   base_branch       nil (auto-detect for diff-only adds)
@@ -96,6 +121,12 @@ Example: keymaps = { add = "<leader>ca", add_range = "<leader>ca" }
 Use false or an empty string for an individual mapping to disable it.
 Picker backends: auto, telescope, fzf_lua, snacks, none (built-in selection).
 
+Example agent configuration (replace my-review-agent with your command): >lua
+  require("locoreview").setup({
+    agents = { { name = "Scout", command = { "my-review-agent" } } },
+  })
+<
+
 MIGRATION                                             *locoreview-migration*
 
 ReviewAddRange is folded into ReviewAdd; the visual default is <leader>ra.
@@ -107,7 +138,7 @@ use the all filter to keep resolved history visible and delete individually.
 Old command aliases and action keymap overrides are not installed.
 
 ReviewShow replaces ReviewOpenDiff (keymap option: show instead of open_diff).
-ReviewFix and agent options are removed. PR timers, moods, rhythm modes,
+ReviewFix and its old agent options are removed. PR timers, moods, rhythm modes,
 rewards, viewed state and source-file management are removed, along with
 pr_view options. Requested-change text is never applied as source code.
 Existing Markdown review comments and status values remain supported.

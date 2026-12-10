@@ -73,6 +73,9 @@ function M.new_item(fields)
   if fields.requested_change ~= nil and type(fields.requested_change) ~= "string" then
     return nil, "requested_change must be a string"
   end
+  if fields.assigned_to ~= nil and (type(fields.assigned_to) ~= "string" or fields.assigned_to:find("%c")) then
+    return nil, "assigned_to must be a single-line name"
+  end
 
   local created_at = fields.created_at or util.now_utc()
   local updated_at = fields.updated_at or created_at
@@ -99,6 +102,7 @@ function M.new_item(fields)
     issue = fields.issue,
     requested_change = fields.requested_change or "",
     author = fields.author,
+    assigned_to = fields.assigned_to ~= "" and fields.assigned_to or nil,
     created_at = created_at,
     updated_at = updated_at,
   }

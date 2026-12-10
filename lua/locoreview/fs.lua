@@ -26,15 +26,23 @@ local function absolute_path(path)
   return path:sub(1, 1) == "/"
 end
 
+-- mkdir -p can race when two sessions first create the state directory.
+function M.mkdir(dir, mode)
+  if vim.fn.isdirectory(dir) == 1 then return true end
+  local parent = vim.fs.dirname(dir)
+  if parent and parent ~= dir and not M.mkdir(parent, mode) then return false end
+  local created, _, code = vim.uv.fs_mkdir(dir, mode)
+  return created or (code == "EEXIST" and vim.fn.isdirectory(dir) == 1)
+end
+
 local function ensure_parent_dir(path)
   local dir = path:match("^(.*)/[^/]+$")
   if not dir or dir == "" then
     return true
   end
 
-  if has_vim() and vim.fn and vim.fn.mkdir then
-    vim.fn.mkdir(dir, "p")
-    return true
+  if has_vim() and vim.uv then
+    return M.mkdir(dir, 493)
   end
 
   local ok = os.execute("mkdir -p '" .. dir:gsub("'", "'\"'\"'") .. "'")
@@ -62,8 +70,8 @@ function M.repo_root()
   return root
 end
 
-function M.review_file_path()
-  local root = M.repo_root() or current_cwd()
+function M.review_file_path(root)
+  root = root or M.repo_root() or current_cwd()
   if not root then
     return nil
   end
@@ -116,14 +124,15 @@ function M.write(path, content)
 end
 
 -- Serialize plugin writers across Neovim processes, including first creation.
-function M.with_lock(path, callback)
+function M.with_lock(path, callback, attempts)
   if not ensure_parent_dir(path) then return nil, "unable to create review directory" end
   local lock = path .. ".lock"
   local fd, err, code
-  for attempt = 1, 26 do
+  attempts = attempts or 26
+  for attempt = 1, attempts do
     fd, err, code = vim.uv.fs_open(lock, "wx", 384)
     if fd or code ~= "EEXIST" then break end
-    if attempt < 26 then vim.uv.sleep(10) end
+    if attempt < attempts then vim.uv.sleep(10) end
   end
   if not fd then return nil, "unable to lock review file: " .. tostring(err) end
   local ok, result, detail = pcall(callback)

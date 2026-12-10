@@ -4,6 +4,7 @@ local types = require("locoreview.types")
 
 M.defaults = {
   review_file = "review.md",
+  agents = {},
   base_branch = nil,
   keymaps = true,
   default_severity = "medium",
@@ -66,6 +67,26 @@ function M.normalize(opts)
 
   if not VALID_PICKER_BACKEND[normalized.picker.backend] then
     return nil, string.format("invalid picker.backend: %s", tostring(normalized.picker.backend))
+  end
+
+  if type(normalized.agents) ~= "table" or not vim.islist(normalized.agents) then
+    return nil, "agents must be a list"
+  end
+  local names = {}
+  for _, agent in ipairs(normalized.agents) do
+    if type(agent) ~= "table" or type(agent.name) ~= "string" or util.trim(agent.name) == ""
+        or agent.name:find("%c") or names[util.trim(agent.name)] then
+      return nil, "each agent needs a unique, single-line name"
+    end
+    agent.name = util.trim(agent.name)
+    names[agent.name] = true
+    if type(agent.command) ~= "table" or not vim.islist(agent.command) or #agent.command == 0 then
+      return nil, "agent command must be a list of executable and arguments"
+    end
+    for _, argument in ipairs(agent.command) do
+      if type(argument) ~= "string" or argument:find("%z") then return nil, "invalid agent command argument" end
+    end
+    if agent.command[1] == "" then return nil, "missing agent executable" end
   end
 
   return normalized

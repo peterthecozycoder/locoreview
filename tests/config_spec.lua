@@ -12,4 +12,13 @@ describe("review config", function()
     assert.is_truthy(err)
     assert.is_truthy(err:match("picker must be a table"))
   end)
+
+  it("validates unique agent names and literal command arguments", function()
+    assert.is_nil(config.normalize({ agents = "Scout" }))
+    assert.is_nil(config.normalize({ agents = { { name = "Scout", command = "review" } } }))
+    assert.is_nil(config.normalize({ agents = { { name = "Scout", command = { "review", 1 } } } }))
+    local agent = { name = "Scout", command = { "review", "--model", "name with spaces" } }
+    assert.is_nil(config.normalize({ agents = { agent, agent } }))
+    assert.are.same({ agent }, assert(config.normalize({ agents = { agent } })).agents)
+  end)
 end)
