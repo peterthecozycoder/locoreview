@@ -62,7 +62,7 @@ end
 local function save_action(path, id, operation, value)
   local items, err = store.mutate(path, id, operation, value)
   if not items then ui.notify(err, vim.log.levels.ERROR); return false end
-  require("locoreview.commands").refresh(items)
+  require("locoreview.commands").refresh(items, path)
   return true
 end
 
@@ -103,9 +103,8 @@ local function draw_cards()
 end
 
 local function attach_maps()
-  local function map(key, callback, desc)
-    vim.keymap.set("n", key, callback, { buffer = state.buf, silent = true, desc = desc })
-  end
+  local map
+  map, state.help = require("locoreview.help").attach(state.win, "Diff commands")
   map("c", function()
     local loc = location()
     if not loc then return ui.notify("Place the cursor on a diff line or review comment") end
@@ -153,25 +152,30 @@ local function attach_maps()
   map("[c", function() jump(state.hunks, -1) end, "Previous hunk")
   map("R", M.refresh, "Refresh diff")
   map("q", M.close, "Close review")
-  map("?", function()
-    ui.notify("c add comment · K manage · e edit · f resolve/reopen · r reattach here · L all comments · go source · ]f/[f files · ]c/[c hunks · R refresh · q close")
-  end, "Review help")
 end
 
-function M.refresh()
+-- Entry point for the clickable winbar hint.
+function M.show_help()
+  if M.is_open() then state.help() end
+end
+
+function M.refresh(items)
   if not M.is_open() then return end
   local files, err = git_diff.parse(state.base)
   if not files then
     ui.notify(err, vim.log.levels.ERROR)
     return
   end
-  local path = fs.review_file_path()
-  local items = {}
-  if path and fs.exists(path) then
-    items, err = store.load(path)
-    if not items then
-      ui.notify(err, vim.log.levels.ERROR)
-      return
+  if not items then
+    local path = fs.review_file_path()
+    if path and fs.exists(path) then
+      items, err = store.load(path)
+      if not items then
+        ui.notify(err, vim.log.levels.ERROR)
+        return
+      end
+    else
+      items = {}
     end
   end
   local lines, highlights, rows_by_side = {}, {}, {}
@@ -283,6 +287,7 @@ function M.open(base)
     vim.wo[state.win].wrap = false
     vim.api.nvim_create_autocmd("WinResized", { buffer = state.buf, callback = draw_cards })
     attach_maps()
+    vim.wo[state.win].winbar = " Diff review  ·  %@v:lua.require'locoreview.pr_view'.show_help@? Commands%T"
   end
   M.refresh()
 end

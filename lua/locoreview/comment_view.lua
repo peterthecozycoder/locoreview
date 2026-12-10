@@ -23,6 +23,7 @@ function M.open(path, location)
   vim.wo[win].linebreak = true
   vim.wo[win].cursorline = true
   local all = location ~= nil
+  local items
   local rows, starts, visible = {}, {}, {}
 
   local function selected()
@@ -49,7 +50,7 @@ function M.open(path, location)
     if not items then ui.notify(err, vim.log.levels.ERROR) end
     return items
   end
-  local function render(items)
+  local function render()
     if not vim.api.nvim_win_is_valid(win) then return end
     local current = selected()
     local cursor = vim.api.nvim_win_get_cursor(win)[1]
@@ -86,10 +87,11 @@ function M.open(path, location)
     vim.api.nvim_win_set_cursor(win, { math.min(cursor, #lines), 0 })
   end
   local function refresh()
-    local items = load()
-    if items then
-      render(items)
-      require("locoreview.commands").refresh(items)
+    local loaded = load()
+    if loaded then
+      items = loaded
+      render()
+      require("locoreview.commands").refresh(items, path)
     end
   end
   local function close()
@@ -99,13 +101,12 @@ function M.open(path, location)
   local function mutate(id, operation, value)
     local next_items, err = store.mutate(path, id, operation, value)
     if not next_items then ui.notify(err, vim.log.levels.ERROR); return false end
-    render(next_items)
-    require("locoreview.commands").refresh(next_items)
+    items = next_items
+    render()
+    require("locoreview.commands").refresh(items, path)
     return true
   end
-  local function map(key, callback, desc)
-    vim.keymap.set("n", key, callback, { buffer = buf, silent = true, desc = desc })
-  end
+  local map = require("locoreview.help").attach(win, "Comment commands", { { "/", "Search comments" } })
   local function on_item(key, callback, desc)
     map(key, function()
       local item = selected()
@@ -151,7 +152,7 @@ function M.open(path, location)
   end
   map("]c", function() jump(1) end, "Next comment")
   map("[c", function() jump(-1) end, "Previous comment")
-  map("a", function() all = not all; refresh() end, "Toggle open/all comments")
+  map("a", function() all = not all; render() end, "Toggle open/all comments")
   map("R", refresh, "Refresh review")
   map("O", function()
     if not fs.ensure_file(path, "# Review Comments\n\n") then
@@ -166,28 +167,24 @@ function M.open(path, location)
     -- Capture this view's filters so later quickfix refreshes use the same scope.
     local included = {}
     for _, item in ipairs(visible) do included[item.id] = true end
-    require("locoreview.qf").populate(visible, function(item) return included[item.id] == true end)
+    require("locoreview.qf").populate(visible, function(item) return included[item.id] == true end, path)
     close()
     vim.cmd("copen")
   end, "Send visible comments to quickfix")
   map("p", function()
-    local items = visible
+    local visible_items = visible
     close()
-    require("locoreview.picker").open(items)
+    require("locoreview.picker").open(visible_items)
   end, "Pick a visible comment")
   map("S", function()
     local enabled = require("locoreview.signs").toggle()
     ui.notify("signs " .. (enabled and "enabled" or "disabled"))
   end, "Toggle signs")
-  map("?", function()
-    ui.notify("e edit · f resolve/reopen · Ctrl-G priority · d delete · Enter source · ]c/[c navigate · / search\n"
-      .. "a open/all · R refresh · O Markdown · Q quickfix · p picker · S signs · q close")
-  end, "Comment view help")
   map("q", close, "Close comments")
   map("<Esc>", close, "Close comments")
-  local items = load()
+  items = load()
   if not items then close(); return end
-  render(items)
+  render()
   return buf, win
 end
 

@@ -46,7 +46,7 @@ comments. The title displays scope, filter and count.
   Q         Send visible comments to quickfix.
   p         Pick from visible comments with an optional picker.
   S         Toggle source signs.
-  ?         Show shortcuts.
+  ?         Open the comment commands panel.
   q / <Esc> Close.
 
 DIFF REVIEW                                           *locoreview-diff*
@@ -63,8 +63,11 @@ DIFF REVIEW                                           *locoreview-diff*
   ]c / [c   Next / previous hunk.
   go        Open current-revision source in a new tab.
   R         Refresh.
-  ?         Help.
+  ?         Open the diff commands panel (also clickable in the winbar).
   q         Close.
+
+Command panels open at the bottom of the active review view. Use j/k to scroll
+in short windows and ?, <Esc>, or q to return to the review.
 
 Untracked files are not part of the diff. Removed-line comments are anchored
 to the old side. New comments store the selected text and nearby context.

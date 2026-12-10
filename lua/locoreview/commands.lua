@@ -23,10 +23,12 @@ local function buffer_path()
   return vim.fn.fnamemodify(abs, ":.")
 end
 
-function M.refresh(items)
+function M.refresh(items, source_path)
+  local current_path = fs.review_file_path()
+  if source_path and source_path ~= current_path then return end
   require("locoreview.signs").refresh(items)
-  require("locoreview.qf").refresh()
-  require("locoreview.pr_view").refresh()
+  require("locoreview.qf").refresh(items, current_path)
+  require("locoreview.pr_view").refresh(items)
 end
 
 function M.add_at(file, line, end_line, line_ref, anchor)
@@ -43,7 +45,7 @@ function M.add_at(file, line, end_line, line_ref, anchor)
       ui.notify(inserted, vim.log.levels.ERROR)
       return false
     end
-    M.refresh(next_items)
+    M.refresh(next_items, path)
     ui.notify("added " .. inserted.id)
     return true
   end)

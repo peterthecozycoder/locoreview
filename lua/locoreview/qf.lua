@@ -13,7 +13,19 @@ local function default_filter(item)
   return item.status == "open"
 end
 
-function M.populate(items, filter)
+local function review_rows(path)
+  local rows = {}
+  local content = fs.read(path) or ""
+  local row = 0
+  for line in (content .. "\n"):gmatch("([^\n]*)\n") do
+    row = row + 1
+    local id = line:match("^###?%s+(RV%-%d+)%s*$")
+    if id then rows[id] = row end
+  end
+  return rows
+end
+
+function M.populate(items, filter, review_path)
   local root = git.repo_root()
   if not root or root == "" then
     local err = "could not determine repository root"
@@ -42,17 +54,8 @@ function M.populate(items, filter)
   end)
 
   local entries = {}
-  local review_path = fs.review_file_path()
-  local review_lines = {}
-  if review_path then
-    local content = fs.read(review_path) or ""
-    local row = 0
-    for line in (content .. "\n"):gmatch("([^\n]*)\n") do
-      row = row + 1
-      local id = line:match("^###?%s+(RV%-%d+)%s*$")
-      if id then review_lines[id] = row end
-    end
-  end
+  local review_lines
+  review_path = review_path or fs.review_file_path()
   local resolve = require("locoreview.anchor").source_resolver()
   for _, item in ipairs(matched) do
     local line, filename = resolve(item)
@@ -60,9 +63,12 @@ function M.populate(items, filter)
       filename = root .. "/" .. filename
     end
     local use_review = item.line_ref == "old" or not line
+    if use_review and review_path then
+      review_lines = review_lines or review_rows(review_path)
+    end
     table.insert(entries, {
       filename = use_review and review_path or filename,
-      lnum = use_review and (review_lines[item.id] or 1) or line,
+      lnum = use_review and (review_lines and review_lines[item.id] or 1) or line,
       end_lnum = not use_review and item.end_line and line + item.end_line - item.line or nil,
       text = string.format("[%s][%s][%s] %s", item.id, item.severity, item.status, util.truncate(item.issue, 80)),
     })
@@ -76,22 +82,25 @@ function M.populate(items, filter)
   return entries
 end
 
-function M.refresh()
+function M.refresh(items, path)
   if not last_filter or vim.fn.getqflist({ title = 1 }).title ~= "locoreview.nvim" then return end
   local current_win = vim.api.nvim_get_current_win()
-  local path = fs.review_file_path()
+  path = path or fs.review_file_path()
   if not path then
     ui.notify("unable to resolve review file path", vim.log.levels.ERROR)
     return nil, "unable to resolve review file path"
   end
 
-  local items, err = store.load(path)
   if not items then
-    ui.notify(err, vim.log.levels.ERROR)
-    return nil, err
+    local err
+    items, err = store.load(path)
+    if not items then
+      ui.notify(err, vim.log.levels.ERROR)
+      return nil, err
+    end
   end
 
-  local entries, populate_err = M.populate(items, last_filter or default_filter)
+  local entries, populate_err = M.populate(items, last_filter, path)
   if not entries then
     return nil, populate_err
   end

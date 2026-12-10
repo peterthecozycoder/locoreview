@@ -57,7 +57,7 @@ The title shows the scope, open/all filter, and comment count.
 | `Q` | Send the visible comments to quickfix |
 | `p` | Pick from the visible comments with an optional picker |
 | `S` | Toggle source signs |
-| `?` | Show shortcuts |
+| `?` | Show the comment commands panel |
 | `q` / `Esc` | Close |
 
 ## Review a diff
@@ -65,6 +65,10 @@ The title shows the scope, open/all filter, and comment count.
 `:ReviewPR` opens staged and unstaged changes against HEAD. Pass a base explicitly,
 for example `:ReviewPR origin/main`, to review committed branch changes against
 the merge base. Untracked files are not included in Git's diff.
+
+Press `?` or click **? Commands** at the top of the diff to open the shortcut
+reference at the bottom of the view. Press `?`, `Esc`, or `q` to return to
+the same line. The comment list has its own `?` reference.
 
 | Key | Action |
 | --- | --- |
@@ -77,7 +81,7 @@ the merge base. Untracked files are not included in Git's diff.
 | `]c` / `[c` | Next / previous hunk |
 | `go` | Open the source in a new tab (current-revision lines only) |
 | `R` | Refresh |
-| `?` | Help |
+| `?` | Show the diff commands panel |
 | `q` | Close |
 
 Comments appear in boxes below the code. A range has one box at its last visible

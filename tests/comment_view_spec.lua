@@ -32,6 +32,22 @@ describe("comment view", function()
     require("locoreview.ui").prompt_confirm = original_confirm
     vim.fn.delete(path)
   end)
+  it("shows comment shortcuts above the list and returns to the selected comment", function()
+    buf, win = view.open(path)
+    press("]c")
+    local selected = vim.api.nvim_win_get_cursor(win)
+    press("?")
+    local cfg = vim.api.nvim_win_get_config(0)
+    assert.are.equal(win, cfg.win)
+    assert.is_true(cfg.zindex > vim.api.nvim_win_get_config(win).zindex)
+    local reference = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+    for _, label in ipairs({ "Ctrl-G", "Cycle priority", "Enter", "Search comments", "quickfix" }) do
+      assert.matches(label, reference, 1, true)
+    end
+    press("<Esc>")
+    assert.are.equal(win, vim.api.nvim_get_current_win())
+    assert.are.same(selected, vim.api.nvim_win_get_cursor(win))
+  end)
   it("resolves the selected comment, then reveals and reopens it", function()
     buf, win = view.open(path)
     press("]c")
@@ -111,5 +127,44 @@ describe("comment view", function()
     assert.matches("Updated elsewhere", contents())
     press("f")
     assert.are.equal("fixed", store.load(path)[2].status)
+  end)
+  it("redraws filters locally and shares loaded comments with active views", function()
+    local fs = require("locoreview.fs")
+    local git_diff = require("locoreview.git_diff")
+    local pr = require("locoreview.pr_view")
+    local original_read, original_parse = fs.read, git_diff.parse
+    local reads, parses = 0, 0
+    git_diff.parse = function()
+      parses = parses + 1
+      return {}
+    end
+    local ok, err = pcall(function()
+      pr.open()
+      require("locoreview.qf").populate(store.load(path))
+      buf, win = view.open(path)
+      local changed = store.update(store.load(path), "RV-0002", { issue = "Updated elsewhere" })
+      assert.is_true(store.save(path, changed))
+      fs.read = function(target)
+        if target == path then reads = reads + 1 end
+        return original_read(target)
+      end
+      parses = 0
+
+      press("a")
+      assert.are.same({ 0, 0 }, { reads, parses })
+      assert.matches("Second comment", contents())
+
+      press("R")
+      assert.are.same({ 1, 1 }, { reads, parses })
+      assert.matches("Updated elsewhere", contents())
+      assert.matches("Updated elsewhere", vim.fn.getqflist()[2].text)
+
+      press("f")
+      assert.are.same({ 2, 2 }, { reads, parses })
+      assert.are.equal(1, #vim.fn.getqflist())
+    end)
+    fs.read, git_diff.parse = original_read, original_parse
+    pr.close()
+    assert(ok, err)
   end)
 end)
