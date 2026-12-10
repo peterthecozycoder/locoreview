@@ -6,7 +6,7 @@ local pr = require("locoreview.pr_view")
 local api = vim.api
 
 describe("background agent handoff", function()
-  local tmp, root, ctx, previous_state, previous_cwd, previous_select
+  local tmp, root, ctx, previous_state, previous_cwd, previous_select, previous_input
   local agent = { name = "Scout", command = { "sh", "-c",
     'cat >/dev/null; echo "working in $PWD"; while [ ! -e release ]; do sleep 0.05; done; echo "checked" >&2' } }
   local ids = { "RV-0001", "RV-0002" }
@@ -22,6 +22,7 @@ describe("background agent handoff", function()
   before_each(function()
     previous_cwd, previous_state = vim.fn.getcwd(), vim.env.XDG_STATE_HOME
     previous_select = vim.ui.select
+    previous_input = vim.ui.input
     tmp = vim.fn.tempname()
     vim.fn.mkdir(tmp .. "/checkout", "p")
     root = vim.uv.fs_realpath(tmp .. "/checkout")
@@ -44,6 +45,7 @@ describe("background agent handoff", function()
   end)
   after_each(function()
     vim.ui.select = previous_select
+    vim.ui.input = previous_input
     pr.close()
     vim.fn.writefile({}, root .. "/release")
     vim.wait(5000, function() return #assert(runs.registry(ctx)).runs == 0 end, 20)
@@ -108,8 +110,54 @@ describe("background agent handoff", function()
     assert.matches("interrupted", lines())
   end)
 
+  it("previews and submits the checked comments from either pane without configured agents", function()
+    config.setup({})
+    pr.open()
+    local owner = api.nvim_get_current_win()
+    key("H")
+    local picker = api.nvim_get_current_win()
+    local list = api.nvim_win_get_config(picker)
+    assert.matches("Ctrl-R Submit", list.footer[1][1], 1, true)
+    key("<Tab>")
+    local preview = api.nvim_get_current_win()
+    local pane = api.nvim_win_get_config(preview)
+    assert.matches("Prompt preview", pane.title[1][1], 1, true)
+    assert.is_true(pane.row >= list.row + list.height + 2)
+    assert.matches("RV-0001, RV-0002", lines(), 1, true)
+    key("<Tab>")
+    assert.are.equal(picker, api.nvim_get_current_win())
+    key("a")
+    key("<Tab>")
+    assert.matches("Select a comment", lines(), 1, true)
+    key("<Tab>")
+    key("<Space>")
+    local asked = 0
+    local command
+    vim.ui.input = function(_, done) asked = asked + 1; done(command) end
+    key("<C-r>") -- Cancelling keeps the checklist and preview.
+    assert.are.equal(1, asked)
+    assert.are.equal(picker, api.nvim_get_current_win())
+    assert.are.equal(0, #runs.history(ctx))
+    key("<Tab>")
+    local body = lines()
+    assert.matches("RV-0001", body, 1, true)
+    assert.is_nil(body:find("RV-0002", 1, true))
+    assert.matches(ctx.registry, body, 1, true)
+    command = [[sh -c 'printf "%s\n" "$1"; cat' agent "argument with spaces"]]
+    key("<C-r>")
+    assert.are.equal(2, asked)
+    assert.are.equal(owner, api.nvim_get_current_win())
+    assert.is_false(api.nvim_win_is_valid(preview))
+    assert.is_false(api.nvim_win_is_valid(picker))
+    wait_until(function() return #runs.registry(ctx).runs == 0 end)
+    local dir = runs.directory(ctx, 1)
+    local saved = fs.read(dir .. "/prompt.md")
+    assert.are.equal("You are sh, run #1.\n\n" .. body, saved)
+    assert.are.equal("argument with spaces\n" .. saved, fs.read(dir .. "/output.log"))
+    assert.are.equal("sh", store.load(ctx.review_file)[1].assigned_to)
+  end)
+
   it("chooses an agent and lets the reviewer decline or accept duplicate assignments", function()
-    assert(runs.launch(ctx, agent, { ids[1] }))
     local other = { name = "Second", command = agent.command }
     config.setup({ agents = { agent, other } })
     local proceed = false
@@ -125,6 +173,10 @@ describe("background agent handoff", function()
     pr.open()
     key("H")
     local picker = api.nvim_get_current_win()
+    key("<Tab>")
+    assert(runs.launch(ctx, agent, { ids[1] }))
+    wait_until(function() return lines():find("Scout #1 is addressing RV-0001", 1, true) ~= nil end)
+    key("<Tab>")
     key("<C-r>")
     assert.are.equal(picker, api.nvim_get_current_win())
     assert.are.equal(1, #runs.registry(ctx).runs)

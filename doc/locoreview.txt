@@ -73,12 +73,16 @@ in short windows and ?, <Esc>, or q to return to the review.
 
 Agent handoff opens with all comments checked in diff order, including
 resolved comments and comments outside the hunks. Use j/k to move between
-comments, <Space> to toggle one, and a to select or clear all. <C-s> copies
-a prompt with the selected IDs and configured review-file path to the system
-clipboard and returns to the diff. <C-c>, <Esc>, or q cancels.
+comments, <Space> to toggle one, and a to select or clear all. The prompt
+preview below the checklist updates as you toggle comments. <Tab> switches
+between the checklist and preview. Use j/k to scroll the preview. From
+either pane, <C-s> copies the preview, and <C-c>, <Esc>, or q cancels.
 
-With agents configured, <C-r> launches the checked comments in the current
-checkout. Choose a name if several commands are configured. Each command
+<C-r> submits the checked comments from either pane. With no agents
+configured, enter an executable and its arguments for this run, quoting
+arguments with spaces. One configured agent launches immediately. Choose
+a name if several commands are configured. On launch, the prompt gains
+the agent name and run number and refreshes active assignments. Each command
 reads its handoff on stdin. It receives the review file, comment IDs, diff
 comparison and absolute path to active-runs.json. The registry lists
 concurrent runs and their assigned files and comments. Selecting a comment

@@ -92,9 +92,14 @@ line, and its actions work throughout the range. Resolved comments show a summar
 To hand feedback to an agent, press `H` or click **H Agent handoff** at the top
 of the diff. Every comment starts checked, including resolved comments and
 comments outside the visible hunks. Use `j`/`k` to move, **Space** to toggle a
-comment, or `a` to select or clear all. **Ctrl-S** copies a ready-to-paste
-prompt with the selected IDs and review-file path to the system clipboard and
-returns to the diff. **Ctrl-C**, `q`, or **Esc** cancels.
+comment, or `a` to select or clear all. The **Prompt preview** below the
+checklist updates with your selection. Press **Tab** to read and scroll it,
+and **Tab** again to return to the checklist.
+
+**Ctrl-R Submit** runs the handoff from either pane. If you haven't configured
+an agent, enter a noninteractive command for this run. It receives the prompt
+on stdin. Quote arguments that contain spaces. **Ctrl-S** copies the preview
+to the clipboard. **Ctrl-C**, `q`, or **Esc** closes the handoff.
 
 New comments save the selected text and up to three nearby lines on each side
 in `review.md`. On refresh, locoreview uses that context to follow moved code
@@ -129,9 +134,9 @@ require("locoreview").setup({
 
 In `:ReviewPR`, press **H**, select comments, and press **Ctrl-R**. A single
 configured agent starts immediately. With multiple agents, choose one from
-the menu. **Ctrl-S** still copies the handoff. The launched command edits
-the current checkout and receives the selected IDs, absolute review-file
-path, diff comparison, and path to the shared active-runs registry.
+the menu. The launched command edits the current checkout and receives the
+previewed instructions with its agent name and allocated run number. The list
+of active assignments is refreshed at launch.
 
 Several runs can work in the same checkout. Each handoff names other active
 runs and their comments and files. Agents are asked to recheck the registry

@@ -143,24 +143,22 @@ function M.by_comment(active, path)
   return by_id
 end
 
-function M.handoff(ids, path)
-  return string.format("Please review %s in `%s`. ", table.concat(ids, ", "), path)
+function M.handoff(ids, path, ctx, active, run)
+  local task = string.format("Please review %s in `%s`. ", table.concat(ids, ", "), path)
     .. "Read each comment and its suggested change, then check the current code. "
     .. "If a line has moved, use the saved code excerpt when available to locate it.\n\n"
     .. "Address each outstanding concern and run the relevant checks. "
     .. "Report the outcome by ID, including anything already fixed or needing my input. "
     .. "Leave the review statuses as they are."
-end
-
-local function agent_prompt(ctx, run, ids, active)
+  if not ctx then return task end
   local comparison = ctx.base and ("committed changes in " .. ctx.base .. "...HEAD")
     or "staged and unstaged changes against HEAD (git diff HEAD)"
   local lines = {
-    ("You are %s, run #%d, working directly in %s."):format(run.agent, run.id, ctx.root),
-    M.handoff(ids, ctx.review_file), "Inspect " .. comparison .. " in this checkout.",
-    "Before each edit, read the current file and check " .. ctx.registry .. " for other active runs.",
+    task, "Work directly in " .. ctx.root .. ". Inspect " .. comparison .. " in this checkout.",
+    "Before each edit, read the current file and check " .. ctx.registry .. " for other active runs if the registry exists.",
     "Preserve existing changes. If edits overlap on the same lines, report the overlap by comment ID.",
   }
+  if run then table.insert(lines, 1, ("You are %s, run #%d."):format(run.agent, run.id)) end
   for _, other in ipairs(active) do
     local comments = {}
     for _, c in ipairs(other.comments) do table.insert(comments, c.id .. " (" .. c.file .. ")") end
@@ -244,7 +242,7 @@ function M.launch(ctx, agent, ids, confirmed)
       local assigned = false
       local ok, err = pcall(function()
         save_json(dir .. "/run.json", run)
-        assert(fs.write(dir .. "/prompt.md", agent_prompt(ctx, run, ids, registry.runs)), "Could not save handoff")
+        assert(fs.write(dir .. "/prompt.md", M.handoff(ids, ctx.review_file, ctx, registry.runs, run)), "Could not save handoff")
         run.worker_pid, run.agent_pid = start_worker(ctx, dir, agent.command)
         run.status = "running"
         assert(store.save(ctx.review_file, items))

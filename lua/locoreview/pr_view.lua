@@ -197,7 +197,7 @@ local function sync_runs(force)
       if entry then entry.item.assigned_to = item.assigned_to end
     end
   end
-  if state.update_handoff then state.update_handoff(state.active) end
+  if state.update_handoff then state.update_handoff(registry.runs) end
   draw_cards()
 end
 
@@ -274,7 +274,7 @@ function M.show_handoff()
   end)
   sync_runs(false)
   state.handoff_win, state.update_handoff = require("locoreview.handoff").open(
-    state.win, entries, state.review_file, state.ctx, state.active, function() sync_runs(false) end)
+    state.win, entries, state.review_file, state.ctx, state.registry_runs or {}, function() sync_runs(false) end)
 end
 
 function M.show_runs()
