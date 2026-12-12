@@ -89,6 +89,8 @@ Press `t` to switch between the report and transcript, or `r` for raw output.
 
 ## Storage and configuration
 
+Set `ignore_whitespace = true` in `setup()` to hide whitespace-only changes in `:ReviewPR`.
+
 `review.md` includes code excerpts, comments, handoff instructions, and replies.
 Choose whether to commit or ignore it. Run logs and cursor positions stay in
 Neovim’s local state directory.

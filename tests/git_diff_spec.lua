@@ -82,4 +82,48 @@ describe("Git patch parsing", function()
     assert.are.same({ type = "remove", text = "-two", old_line = 2 }, lines[2])
     assert.are.same({ type = "add", text = "+updated", new_line = 2 }, lines[3])
   end)
+
+  describe("whitespace changes", function()
+    local config = require("locoreview.config")
+
+    before_each(function()
+      vim.fn.writefile({ "one", "two", "three" }, "a.txt")
+      commit()
+      vim.fn.writefile({ "  one", "two", "THREE" }, "a.txt")
+    end)
+
+    after_each(function() config.setup({}) end)
+
+    local function changed_lines(base_ref)
+      local files = assert(diff.parse(base_ref))
+      local out = {}
+      for _, hunk in ipairs(files[1].hunks) do
+        for _, line in ipairs(hunk.lines) do
+          if line.type ~= "context" then table.insert(out, line.text) end
+        end
+      end
+      return out, files[1]
+    end
+
+    it("shows whitespace-only changes by default", function()
+      config.setup({})
+      local changed = changed_lines()
+      assert.are.same({ "-one", "+  one", "-three", "+THREE" }, changed)
+    end)
+
+    it("hides whitespace-only changes when ignore_whitespace is set", function()
+      config.setup({ ignore_whitespace = true })
+      local changed, file = changed_lines()
+      assert.are.same({ "-three", "+THREE" }, changed)
+      assert.are.same({ added = 1, removed = 1 }, file.stats)
+      assert.are.equal(3, file.hunks[1].lines[#file.hunks[1].lines].new_line)
+    end)
+
+    it("ignores whitespace when diffing against a base ref too", function()
+      config.setup({ ignore_whitespace = true })
+      commit()
+      local changed = changed_lines("HEAD~1")
+      assert.are.same({ "-three", "+THREE" }, changed)
+    end)
+  end)
 end)

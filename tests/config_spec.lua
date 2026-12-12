@@ -13,6 +13,15 @@ describe("review config", function()
     assert.is_truthy(err:match("picker must be a table"))
   end)
 
+  it("defaults ignore_whitespace to false and rejects non-booleans", function()
+    assert.is_false(config.normalize({}).ignore_whitespace)
+    assert.is_true(config.normalize({ ignore_whitespace = true }).ignore_whitespace)
+
+    local normalized, err = config.normalize({ ignore_whitespace = "yes" })
+    assert.is_nil(normalized)
+    assert.is_truthy(err:match("ignore_whitespace must be a boolean"))
+  end)
+
   it("validates unique agent names and literal command arguments", function()
     assert.is_nil(config.normalize({ agents = "Scout" }))
     assert.is_nil(config.normalize({ agents = { { name = "Scout", command = "review" } } }))

@@ -83,7 +83,7 @@ end
 ---@param base_ref string?
 ---@return Locoreview.FileDiff[]? files, string? error
 function M.parse(base_ref)
-  local raw, err = git.run({
+  local cmd = {
     "git",
     "-c",
     "core.quotePath=false",
@@ -93,9 +93,12 @@ function M.parse(base_ref)
     "--no-color",
     "--src-prefix=a/",
     "--dst-prefix=b/",
-    base_ref and base_ref .. "...HEAD" or "HEAD",
-    "--",
-  })
+  }
+  if require("locoreview.config").get().ignore_whitespace then table.insert(cmd, "-w") end
+  table.insert(cmd, base_ref and base_ref .. "...HEAD" or "HEAD")
+  table.insert(cmd, "--")
+
+  local raw, err = git.run(cmd)
   if not raw then return nil, err or "git diff failed" end
 
   local files = {}
