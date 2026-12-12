@@ -98,6 +98,17 @@ function M.register()
     if path then require("locoreview.comment_view").open(path) end
   end, { desc = "Browse and manage review comments" })
   vim.api.nvim_create_user_command(
+    "ReviewSinceLast",
+    function(opts) require("locoreview.pr_view").open(opts.args ~= "" and opts.args or nil, true) end,
+    { nargs = "?", desc = "Review changes since each file was marked" }
+  )
+  vim.api.nvim_create_user_command("ReviewAgents", function()
+    local root = git.repo_root()
+    if not root then return ui.notify("Open ReviewAgents in a Git checkout", vim.log.levels.WARN) end
+    local ctx = require("locoreview.runs").context(root, fs.review_file_path(root))
+    require("locoreview.pr_view").open_agents(ctx)
+  end, { desc = "Browse agent runs in this checkout" })
+  vim.api.nvim_create_user_command(
     "ReviewPR",
     function(opts) require("locoreview.pr_view").open(opts.args ~= "" and opts.args or nil) end,
     { nargs = "?", desc = "Review a diff" }

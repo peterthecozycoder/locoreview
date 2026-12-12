@@ -28,6 +28,7 @@ function M.capture(state)
   local cards = layout.cards[row] or (context.placement and loc.comments)
   local item = cards and cards[1]
   return {
+    header = layout.file_rows[context.file] == row,
     row = row,
     column = column,
     file = context.file,
@@ -39,6 +40,31 @@ function M.capture(state)
   }
 end
 
+function M.cursor_key(incremental) return incremental and "since-cursor" or "cursor" end
+
+function M.switch(layout, saved, previous)
+  if not saved then return 1 end
+  local header = layout.file_rows[saved.file]
+  if header then
+    local best, distance = header, math.huge
+    if saved.side == "new" then
+      for row = header + 1, #layout.contexts do
+        if layout.contexts[row] ~= layout.contexts[header] then break end
+        local loc = layout.rows[row]
+        if loc and loc.side == "new" and math.abs(loc.line - saved.line) < distance then
+          best, distance = row, math.abs(loc.line - saved.line)
+        end
+      end
+    end
+    return best
+  end
+  for _, row in ipairs(previous.files) do
+    local next_header = layout.file_rows[previous.contexts[row].file]
+    if row > saved.row and next_header then return next_header end
+  end
+  return 1
+end
+
 function M.restore(layout, saved, lines)
   if not saved or type(saved.row) ~= "number" or type(saved.file) ~= "string" then return 1 end
   if saved.side and type(saved.line) ~= "number" then return 1 end
@@ -46,6 +72,7 @@ function M.restore(layout, saved, lines)
     local col = tonumber(saved.column) or 0
     return row, math.max(0, math.min(math.floor(col), #lines[row]))
   end
+  if saved.header and layout.file_rows[saved.file] then return exact(layout.file_rows[saved.file]) end
   local entry = layout.positions[saved.id]
   if
     entry

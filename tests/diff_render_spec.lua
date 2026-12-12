@@ -42,6 +42,19 @@ describe("diff layout", function()
     assert.are.same({ 4 }, layout.open_rows)
   end)
 
+  it("counts reviewed files without changing file positions or hunk rows", function()
+    local files = {}
+    for _, name in ipairs({ "a", "b", "c" }) do
+      table.insert(files, { file = name, stats = { added = 0, removed = 0 }, status = "binary", hunks = {} })
+    end
+    local result = render.build(files, {}, nil, resolve, error, { a = "changed", b = "reviewed", c = "unreviewed" })
+    assert.are.equal(1, result.layout.reviewed)
+    assert.are.same({ 1, 4, 7 }, result.layout.files)
+    assert.matches("↻ Changed", result.lines[1])
+    assert.matches("✓ Reviewed", result.lines[4])
+    assert.are.equal("unreviewed", result.layout.contexts[8].status)
+  end)
+
   it("distinguishes comments outside an empty diff from missing source lines", function()
     local saved = { id = "RV-0001", file = "a", line_ref = "new", line = 1, status = "open" }
     local lost = { id = "RV-0002", file = "a", line_ref = "new", line = 2, status = "open", issue = "Check this" }

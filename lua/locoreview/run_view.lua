@@ -50,12 +50,57 @@ local function retryable(run)
   return run and (run.status == "failed" or run.status == "stopped" or run.status == "interrupted")
 end
 
-function M.open(owner, ctx, selected_id, transcript_open)
+local function reported(run)
+  local files, seen = {}, {}
+  for _, comment in ipairs(run.comments) do
+    local result = (run.results or {})[comment.id]
+    for _, path in ipairs(result and result.files or {}) do
+      if not seen[path] then
+        table.insert(files, path)
+        seen[path] = true
+      end
+    end
+  end
+  return files
+end
+
+local function groups(ctx, records)
+  local active = runs.by_comment(vim.tbl_filter(runs.is_active, records), ctx.review_file)
+  local pending = {}
+  if fs.exists(ctx.review_file) then
+    for _, item in ipairs(require("locoreview.store").load(ctx.review_file) or {}) do
+      local id = replies.pending(item)
+      if id and not active[item.id] then pending[item.id] = { reply = replies.latest(item), thread = item.thread } end
+    end
+  end
+  local buckets = { {}, {}, {} }
+  for _, run in ipairs(records) do
+    local count = 0
+    for _, comment in ipairs(run.comments) do
+      local entry = pending[comment.id]
+      if
+        entry
+        and run.review_file == ctx.review_file
+        and entry.reply.run == run.id
+        and entry.reply.uid == run.uid
+        and entry.thread == comment.thread
+      then
+        count = count + 1
+      end
+    end
+    local index = runs.is_active(run) and 1 or count > 0 and 2 or 3
+    table.insert(buckets[index], { run = run, pending = count })
+  end
+  return buckets
+end
+
+function M.open(owner, ctx, selected_id, transcript_open, standalone)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   local win, detail, offset, row_ids, registry_text
   local decoder, raw, hunk, report_rows
   local has_active = false
+  local review_stamp, buckets
   local records, previews = {}, {}
   local by_id = {}
   local function selected_run()
@@ -73,7 +118,9 @@ function M.open(owner, ctx, selected_id, transcript_open)
     elseif retryable(run) and run.review_file == ctx.review_file then
       action = "R retry · "
     end
-    local title, footer = " Agent runs ", " " .. action .. "c comments · Enter open · q close "
+    local title, footer =
+      " Agent runs ",
+      " " .. action .. "c comments · Enter open · D checkout diff · S since review (checkout) · q close "
     if detail then
       title = (" %s #%d · %s · %s "):format(detail.agent, detail.id, detail.status, detail.detail or duration(detail))
       local toggle = runs.is_active(detail) and "" or (report_rows and "t transcript · " or "t report · ")
@@ -82,7 +129,7 @@ function M.open(owner, ctx, selected_id, transcript_open)
         .. toggle
         .. "r "
         .. (raw and "formatted" or "raw")
-        .. " · c comments · D checkout diff · q back "
+        .. " · c comments · D checkout diff · S since review (checkout) · q back "
     end
     return {
       relative = "win",
@@ -108,6 +155,8 @@ function M.open(owner, ctx, selected_id, transcript_open)
   end
   local function render_list(selected)
     local registry = fs.read(ctx.registry) or ""
+    local stat = uv.fs_stat(ctx.review_file)
+    local stamp = stat and table.concat({ stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec }, "/") or ""
     if registry ~= registry_text then
       records, previews = runs.history(ctx), {}
       by_id = {}
@@ -116,31 +165,44 @@ function M.open(owner, ctx, selected_id, transcript_open)
       end
       has_active = runs.is_active(records[1])
       registry_text = registry
-    elseif not has_active and not selected then
+      review_stamp = nil
+    elseif not has_active and not selected and stamp == review_stamp then
       return
+    end
+    if stamp ~= review_stamp then
+      buckets = groups(ctx, records)
+      review_stamp = stamp
     end
     local current = api.nvim_win_get_cursor(win)[1]
     selected = selected or (row_ids and row_ids[current])
     local lines, target = {}, 1
     row_ids = {}
-    for _, run in ipairs(records) do
-      local ids = {}
-      for _, c in ipairs(run.comments) do
-        table.insert(ids, c.id)
-      end
-      table.insert(
-        lines,
-        ("#%-4d %-12s %-9s %7s  %s"):format(run.id, run.agent, run.status, duration(run), table.concat(ids, ", "))
-      )
-      row_ids[#lines] = run.id
-      if run.id == selected then target = #lines end
-      if not previews[run.id] or runs.is_active(run) then
-        previews[run.id] = preview(runs.directory(ctx, run.id), run)
-      end
-      if previews[run.id] ~= "" then
-        table.insert(lines, "      " .. previews[run.id])
+    for i, bucket in ipairs(buckets) do
+      for _, entry in ipairs(bucket) do
+        local run = entry.run
+        local group = ({ "Active", "Awaiting review", "History" })[i]
+        local ids = {}
+        for _, c in ipairs(run.comments) do
+          table.insert(ids, c.id)
+        end
+        local count = #reported(run)
+        lines[#lines + 1] = ("#%-4d %s · %s · %s"):format(run.id, run.agent, run.status, group)
+          .. (entry.pending > 0 and (" · %d pending"):format(entry.pending) or "")
+          .. (count > 0 and (" · %d reported file%s"):format(count, count == 1 and "" or "s") or "")
+          .. " · "
+          .. duration(run)
+          .. "  "
+          .. table.concat(ids, ", ")
         row_ids[#lines] = run.id
-        if run.id == selected and current == #lines then target = #lines end
+        if run.id == selected then target = #lines end
+        if not previews[run.id] or runs.is_active(run) then
+          previews[run.id] = preview(runs.directory(ctx, run.id), run)
+        end
+        if previews[run.id] ~= "" then
+          table.insert(lines, "      " .. previews[run.id])
+          row_ids[#lines] = run.id
+          if run.id == selected and current == #lines then target = #lines end
+        end
       end
     end
     if #lines == 0 then lines = { "No agent runs in this checkout yet." } end
@@ -251,19 +313,28 @@ function M.open(owner, ctx, selected_id, transcript_open)
       end
     end
   end, opts)
+  local function review_action(run, target, retry)
+    local pr = require("locoreview.pr_view")
+    if standalone then
+      close()
+      if not pr.open(ctx.base) then return end
+    end
+    if retry then return pr.retry(run, close) end
+    pr.jump_to_run(run, close, target)
+  end
   vim.keymap.set("n", "c", function()
     local id = detail and detail.id or row_ids[api.nvim_win_get_cursor(win)[1]]
     if not id then return end
     local run = runs.record(runs.directory(ctx, id))
     if not run or run.review_file ~= ctx.review_file then return ui.notify("Run unavailable in this review file") end
     local target = report_rows and report_rows[api.nvim_win_get_cursor(win)[1]]
-    require("locoreview.pr_view").jump_to_run(run, close, target)
+    review_action(run, target)
   end, opts)
   vim.keymap.set("n", "R", function()
     local run = selected_run()
     if not retryable(run) then return ui.notify("Retry a failed, stopped or interrupted run") end
     if run.review_file ~= ctx.review_file then return ui.notify("Run unavailable in this review file") end
-    require("locoreview.pr_view").retry(run, close)
+    review_action(run, nil, true)
   end, opts)
   vim.keymap.set("n", "s", function()
     local id = detail and detail.id or row_ids[api.nvim_win_get_cursor(win)[1]]
@@ -298,11 +369,24 @@ function M.open(owner, ctx, selected_id, transcript_open)
       open_output()
     end
   end, opts)
-  vim.keymap.set("n", "D", function()
-    if not detail then return end
+  local function checkout(incremental)
+    local run = selected_run()
+    local hints = run and reported(run) or {}
     close()
-    require("locoreview.pr_view").open()
-  end, opts)
+    if ctx.base then ui.notify("Switching to the working tree for uncommitted agent edits") end
+    require("locoreview.pr_view").open(nil, incremental, hints)
+  end
+  vim.keymap.set("n", "D", function() checkout(false) end, opts)
+  vim.keymap.set("n", "S", function() checkout(true) end, opts)
+  local function reconcile()
+    if not standalone then return end
+    local registry, err = runs.registry(ctx)
+    if registry and runs.has_interrupted_run(registry.runs) then
+      registry, err = runs.reconcile(ctx)
+    end
+    if not registry then ui.notify(err, vim.log.levels.WARN) end
+  end
+  reconcile()
   render_list(selected_id)
   if transcript_open then
     detail = runs.record(runs.directory(ctx, selected_id))
@@ -310,6 +394,7 @@ function M.open(owner, ctx, selected_id, transcript_open)
   end
   local timer = vim.fn.timer_start(750, function()
     if not api.nvim_win_is_valid(win) or api.nvim_win_get_tabpage(win) ~= api.nvim_get_current_tabpage() then return end
+    reconcile()
     if detail then
       render_detail()
     else
@@ -330,16 +415,22 @@ function M.open(owner, ctx, selected_id, transcript_open)
       if api.nvim_win_is_valid(win) and api.nvim_win_is_valid(owner) then api.nvim_win_set_config(win, layout()) end
     end,
   })
-  api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(owner), callback = close })
-  api.nvim_create_autocmd("BufWipeout", {
+  local function cleanup()
+    if not timer then return end
+    vim.fn.timer_stop(timer)
+    timer = nil
+    api.nvim_del_augroup_by_id(group)
+  end
+  api.nvim_create_autocmd("WinClosed", {
     group = group,
-    buffer = buf,
-    once = true,
-    callback = function()
-      vim.fn.timer_stop(timer)
-      api.nvim_del_augroup_by_id(group)
+    pattern = { tostring(owner), tostring(win) },
+    callback = function(event)
+      -- Closing the popup inside WinClosed can suppress its BufWipeout event.
+      cleanup()
+      if tonumber(event.match) == owner then close() end
     end,
   })
+  api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, once = true, callback = cleanup })
   return win
 end
 

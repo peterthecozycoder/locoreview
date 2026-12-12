@@ -33,6 +33,34 @@ Start Neovim in your repository. Agents are optional.
 Press `R` to refresh, `?` for shortcuts, or `q` to close. Reopening the same diff
 restores your position. If a comment needs reattachment, press `r` on its new line.
 
+### Track reviewed files
+
+Press `m` on a file to mark it reviewed or undo the mark. Press `M` to mark it
+and jump to the next outstanding file. Use `]u` and `[u` to skip reviewed files.
+The winbar counts reviewed files in the current diff. Headers and `F` show
+**Unreviewed**, **Reviewed**, or **Changed** after a subsequent edit.
+
+Marks leave comments open. They persist across commits on the same branch.
+Neovim stores a private copy of each marked version under
+`stdpath("state")/locoreview/`. Run `:ReviewReset` in the diff to clear the
+marks and snapshots for this checkout, review file, branch, and comparison.
+
+### Review changes since your last pass
+
+Run `:ReviewSinceLast` for the working tree or `:ReviewSinceLast origin/main`
+for committed branch changes. Press `S` in the diff to switch between the full
+comparison and changes since review. Each view remembers your place.
+
+- **Unreviewed** files show their full patch. This is what you see on the first pass.
+- **Changed** files show edits since you last marked each file, including
+  reversals that disappeared from the full diff.
+- **Reviewed** files stay hidden. Marking a file here moves you to the next one.
+
+For example, mark a timeout change from `1000` to `5000`. If someone later
+sets it to `config.timeout`, press `R` to see `5000` replaced by `config.timeout`.
+Press `go` on a removed snapshot line to preview it. Leave comments on a nearby
+current line so others can find them without your private snapshot.
+
 ## Comment from a source file
 
 | Default key | Command | Action |
@@ -63,7 +91,12 @@ approval prompts, Cursor uses `--force --trust`, and Claude uses `acceptEdits`.
 
 ![Handoff checklist with both comments selected and a live prompt preview for a demo command](doc/screenshots/handoff.png)
 
-Press `A` in the diff and `Enter` on a run to see live output or its final report.
+## Monitor agent runs
+
+Run `:ReviewAgents` from any buffer in the checkout or press `A` in the diff.
+The same popup lists active runs first, then runs awaiting review, then history.
+The pending count tracks open comments awaiting your review. Press `Enter` on
+a run to see live output or its final report.
 Press `s` and confirm to stop a run, or `R` to retry a failed, stopped, or
 interrupted run. Closing Neovim leaves agents running.
 
@@ -80,8 +113,10 @@ Press `t` to switch between the report and transcript, or `r` for raw output.
 
 1. Press `c` on a report entry to jump to its comment. The card shows the
    latest reply. Press `T` for the transcript or `K` for earlier attempts.
-2. Press `D` to inspect the reported file in the checkout diff. It includes
-   your edits and changes from other runs. Verify the agent’s reported checks.
+2. From the runs list or report, press `S` for changes since review or `D` for
+   the full checkout diff. Both use the working tree, even from a branch review.
+   Reported files guide navigation. The diff includes tracked edits from anyone.
+   Verify the agent’s reported checks.
 3. Press `f` to resolve the comment, or `H` then `i` to request another pass.
    **Ready for review** leaves the decision to you.
 
@@ -89,7 +124,7 @@ Press `t` to switch between the report and transcript, or `r` for raw output.
 
 ## Storage and configuration
 
-Set `ignore_whitespace = true` in `setup()` to hide whitespace-only changes in `:ReviewPR`.
+Set `ignore_whitespace = true` in `setup()` to hide whitespace-only changes in both diff views.
 
 `review.md` includes code excerpts, comments, handoff instructions, and replies.
 Choose whether to commit or ignore it. Run logs and cursor positions stay in

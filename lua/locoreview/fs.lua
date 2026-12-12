@@ -51,7 +51,7 @@ function M.read(path)
   return content
 end
 
-function M.write(path, content)
+function M.write(path, content, mode)
   if not path or path == "" then return false end
   if not ensure_parent_dir(path) then return false end
 
@@ -59,6 +59,11 @@ function M.write(path, content)
   local tmp = path .. ".tmp." .. suffix
   local file = io.open(tmp, "w")
   if not file then return false end
+  if mode and not vim.uv.fs_chmod(tmp, mode) then
+    file:close()
+    os.remove(tmp)
+    return false
+  end
   local written = file:write(content or "")
   local closed = file:close()
   if written and closed and os.rename(tmp, path) then return true end

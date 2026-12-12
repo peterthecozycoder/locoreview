@@ -99,6 +99,13 @@ function M.reader(base, use_buffers)
         lines = vim.fn.readfile(path)
       end
     end
+    -- systemlist and readfile represent embedded NUL bytes as newlines.
+    for _, line in ipairs(lines or {}) do
+      if line:find("\n", 1, true) then
+        lines = nil
+        break
+      end
+    end
     cache[key] = lines or false
     return lines
   end

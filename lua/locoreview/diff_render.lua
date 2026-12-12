@@ -1,16 +1,22 @@
 -- Build the diff and its navigation index without accessing editor state.
 local M = {}
 
+local labels = { unreviewed = " · ○ Unreviewed", reviewed = " · ✓ Reviewed", changed = " · ↻ Changed" }
+function M.label(status) return labels[status] or "" end
+function M.header(ctx) return ("%s  +%d -%d"):format(ctx.file, ctx.added, ctx.removed) end
+
 ---@param files Locoreview.FileDiff[]
 ---@param items Locoreview.Comment[]
 ---@param base string?
 ---@param resolve fun(item: Locoreview.Comment): integer?, string, string[]?
 ---@param read_legacy fun(file: string, side: string): string[]?
-function M.build(files, items, base, resolve, read_legacy)
+---@param statuses? table<string, string>
+function M.build(files, items, base, resolve, read_legacy, statuses, incremental)
   local layout = {
     rows = {},
     contexts = {},
     files = {},
+    reviewed = 0,
     hunks = {},
     file_rows = {},
     positions = {},
@@ -34,32 +40,41 @@ function M.build(files, items, base, resolve, read_legacy)
   end
   for i, file in ipairs(files) do
     context = { file = file.file, index = i, added = file.stats.added, removed = file.stats.removed }
+    context.status = statuses and statuses[file.file]
+    if context.status == "reviewed" then layout.reviewed = layout.reviewed + 1 end
     local old_text, new_text = {}, {}
     layout.file_rows[file.file], layout.file_rows[file.old_file or file.file] = #lines + 1, #lines + 1
     table.insert(layout.files, #lines + 1)
-    append(string.format("%s  +%d -%d", file.file, file.stats.added, file.stats.removed), "Title")
+    append(M.header(context) .. M.label(context.status), "Title")
+    if file.metadata then append("  " .. file.metadata, "Comment") end
     if #file.hunks == 0 then append("  " .. file.status .. " (no text hunks)", "Comment") end
     for _, hunk in ipairs(file.hunks) do
       table.insert(layout.hunks, #lines + 1)
       append(hunk.header, "DiffChange")
       for _, line in ipairs(hunk.lines) do
-        local old = line.type == "remove"
-        append(line.text, old and "DiffDelete" or (line.type == "add" and "DiffAdd" or nil), {
-          file = old and file.old_file or file.file,
-          line = old and line.old_line or line.new_line,
-          side = old and "old" or "new",
-          comments = {},
-          content = old and old_text or new_text,
-        })
-        numbers[#lines] = { line.old_line or "", line.new_line or "" }
-        digits = math.max(digits, #tostring(line.old_line or ""), #tostring(line.new_line or ""))
-        if line.old_line then
-          old_text[line.old_line] = line.text:sub(2)
-          index(file.old_file, "old", line.old_line)
-        end
-        if line.new_line then
-          new_text[line.new_line] = line.text:sub(2)
-          index(file.file, "new", line.new_line)
+        if line.type == "marker" then
+          append(line.text, "Comment")
+        else
+          local old = line.type == "remove"
+          append(line.text, old and "DiffDelete" or (line.type == "add" and "DiffAdd" or nil), {
+            file = old and file.old_file or file.file,
+            line = old and line.old_line or line.new_line,
+            side = old and "old" or "new",
+            comments = {},
+            private = old and file.baseline ~= nil,
+            snapshot = old and file.baseline or nil,
+            content = old and old_text or new_text,
+          })
+          numbers[#lines] = { line.old_line or "", line.new_line or "" }
+          digits = math.max(digits, #tostring(line.old_line or ""), #tostring(line.new_line or ""))
+          if line.old_line then
+            old_text[line.old_line] = line.text:sub(2)
+            if not file.baseline then index(file.old_file, "old", line.old_line) end
+          end
+          if line.new_line then
+            new_text[line.new_line] = line.text:sub(2)
+            index(file.file, "new", line.new_line)
+          end
         end
       end
     end
@@ -67,7 +82,11 @@ function M.build(files, items, base, resolve, read_legacy)
   end
   if #lines == 0 then
     context = {}
-    append(base and "  no changes against " .. base or "  no uncommitted changes")
+    append(
+      incremental and "  No changes since last review · S full diff"
+        or base and "  no changes against " .. base
+        or "  no uncommitted changes"
+    )
   end
   for order, item in ipairs(items) do
     local side = item.line_ref
@@ -98,6 +117,7 @@ function M.build(files, items, base, resolve, read_legacy)
         or (first and contents[first])
         or item.issue:match("[^\n]*")
       placement = first and "Outside this diff" or "Needs reattachment"
+      if incremental and first and statuses[file] == "reviewed" then placement = "Filtered from this diff" end
       context = { file = file, placement = placement }
       local line = first or item.line
       append(string.format("%s · %s · %s:%d · %s", placement, item.id, file, line, excerpt), "Comment", {

@@ -5,7 +5,7 @@ local anchor = require("locoreview.anchor")
 local card = require("locoreview.card")
 local git = require("locoreview.git")
 local diff_render = require("locoreview.diff_render")
-local git_diff = require("locoreview.git_diff")
+local checkpoints = require("locoreview.checkpoints")
 local fs = require("locoreview.fs")
 local store = require("locoreview.store")
 local ui = require("locoreview.ui")
@@ -94,6 +94,7 @@ end
 local function reattach()
   local loc, path = location(), fs.review_file_path()
   if not loc or not loc.content then return ui.notify("Place the cursor on the target diff line") end
+  if loc.private then return ui.notify("Snapshot only. Choose a nearby current line.") end
   local captured = anchor.capture(loc.content, loc.line)
   choose(
     vim.deepcopy(state.layout.reattachable),
@@ -136,9 +137,16 @@ local function update_bar()
     right = " · " .. (action and link(action, text) or text:gsub("%%", "%%%%")) .. right
   end
   add("? Commands", "help")
+  if state.incremental then add("Since last review") end
+  if state.needs_refresh then add("R refresh") end
+  if state.review then
+    add(("%d/%d reviewed"):format(state.layout.reviewed, #state.review.full))
+    if (state.review.extra or 0) > 0 then add(state.review.extra .. " outside full diff") end
+  end
+  if count > 0 then add("A Runs" .. active, "runs") end
   add(base)
-  add("A Runs" .. active, "runs")
   add("H Agent handoff", "handoff")
+  if count == 0 then add("A Runs", "runs") end
   if ctx.placement then
     add(ctx.placement == "Needs reattachment" and "On replacement line press r" or "go Open source")
     add(ctx.placement)
@@ -251,7 +259,7 @@ end
 
 -- Compare registry snapshots so polling and manual refresh share one notification
 -- path. A short run may start and finish entirely between two polls.
-local function notify_completed(ctx, registry)
+local function notify_completed(ctx, registry, refreshed)
   local previous = state.observed
   state.observed = { dir = ctx.dir, last_id = registry.last_id, runs = registry.runs }
   if not previous or previous.dir ~= ctx.dir then return end
@@ -275,12 +283,13 @@ local function notify_completed(ctx, registry)
   for id in pairs(ended) do
     local run = runs.record(runs.directory(ctx, id))
     if run and not runs.is_active(run) and run.status ~= "starting" then
+      if not refreshed then state.needs_refresh = true end
       local count = 0
       for _, result in pairs(run.results or {}) do
         if result.outcome then count = count + 1 end
       end
       ui.notify(
-        ("%s #%d %s · %d %s · A Runs in diff"):format(
+        ("%s #%d %s · %d %s · R refresh · S switch diff · A Runs"):format(
           run.agent,
           id,
           run.status,
@@ -309,7 +318,7 @@ local function sync_runs(force)
     ui.notify(err, vim.log.levels.ERROR)
     return
   end
-  notify_completed(ctx, registry)
+  notify_completed(ctx, registry, force)
   state.registry_stamp, state.registry_runs = stamp, registry.runs
   state.active = runs.by_comment(registry.runs, ctx.review_file)
   if not force or interrupted then
@@ -325,7 +334,82 @@ local function sync_runs(force)
   draw_cards()
 end
 
+local function outstanding(direction)
+  local layout = state.layout
+  if not state.review or #layout.files == 0 then return ui.notify("No reviewable files") end
+  local current = layout.contexts[vim.api.nvim_win_get_cursor(state.win)[1]]
+  local index = current.index or (direction == 1 and 0 or 1)
+  for step = 1, #layout.files do
+    local row = layout.files[(index - 1 + direction * step) % #layout.files + 1]
+    if layout.contexts[row].status ~= "reviewed" then
+      vim.api.nvim_win_set_cursor(state.win, { row, 0 })
+      return
+    end
+  end
+  ui.notify("All files reviewed")
+end
+
+local function update_review(file, undo)
+  local root = git.repo_root()
+  local ctx_now = runs.context(root, fs.review_file_path(root), state.base)
+  if not vim.deep_equal(ctx_now, state.review.ctx) then return ui.notify("Comparison changed. Press R to refresh.") end
+  local operation = file and checkpoints.update or checkpoints.reset
+  local ok, err = operation(state.review, file, undo)
+  if not ok then return ui.notify(err, vim.log.levels.ERROR) end
+  if state.incremental then
+    local saved = progress.capture(state)
+    local previous = state.layout
+    if M.refresh() and file then
+      vim.api.nvim_win_set_cursor(state.win, { progress.switch(state.layout, saved, previous), 0 })
+    end
+    return
+  end
+  local layout = state.layout
+  layout.reviewed = 0
+  vim.bo[state.buf].modifiable = true
+  for _, row in ipairs(layout.files) do
+    local ctx = layout.contexts[row]
+    local status = state.review.status[ctx.file]
+    if status == "reviewed" then layout.reviewed = layout.reviewed + 1 end
+    if status ~= ctx.status then
+      ctx.status = status
+      local line = vim.api.nvim_buf_get_lines(state.buf, row - 1, row, false)[1]
+      vim.api.nvim_buf_set_text(
+        state.buf,
+        row - 1,
+        #diff_render.header(ctx),
+        row - 1,
+        #line,
+        { diff_render.label(status) }
+      )
+    end
+  end
+  vim.bo[state.buf].modifiable = false
+  update_bar()
+  return true
+end
+
+local function mark(advance)
+  local review = state.review
+  if not review then return ui.notify("Review tracking unavailable. Press R to refresh.") end
+  local ctx = state.layout.contexts[vim.api.nvim_win_get_cursor(state.win)[1]]
+  if not ctx.index then return ui.notify("Place the cursor in a file section") end
+  if advance and ctx.status == "reviewed" then return outstanding(1) end
+  if update_review(review.files[ctx.index], ctx.status == "reviewed") and advance then outstanding(1) end
+end
+
+local function reset()
+  if not M.is_open() or not state.review or vim.api.nvim_get_current_win() ~= state.win then
+    return ui.notify("Run ReviewReset in the diff review")
+  end
+  local review = state.review
+  ui.prompt_confirm("Clear all file marks for this comparison?", function(yes)
+    if yes and M.is_open() and state.review == review then update_review() end
+  end)
+end
+
 local function attach_maps()
+  vim.api.nvim_buf_create_user_command(state.buf, "ReviewReset", reset, { desc = "Clear marks for this comparison" })
   local map
   map, state.help = require("locoreview.help").attach(
     state.win,
@@ -335,11 +419,13 @@ local function attach_maps()
         state.assigned or 0,
         state.pending or 0
       )
-    end
+    end,
+    { { "", ":ReviewReset clears marks" } }
   )
   map("c", function()
     local loc = location()
     if not loc then return ui.notify("Place the cursor on a diff line or review comment") end
+    if loc.private then return ui.notify("Snapshot only. Comment on a nearby current line.") end
     local commands = require("locoreview.commands")
     if loc.unplaced then
       local original = loc.comments[1]
@@ -404,7 +490,10 @@ local function attach_maps()
     if loc.unplaced then return ui.notify("Choose a diff line and press r to reattach") end
     local target =
       { file = loc.file, line = loc.line, line_ref = loc.side, anchor = anchor.capture(loc.content, loc.line) }
-    local line, file = anchor.source_resolver()(target)
+    local line, file
+    if not loc.private then
+      line, file = anchor.source_resolver()(target)
+    end
     if not line and loc.snapshot then
       vim.cmd("tabnew")
       vim.bo.buftype, vim.bo.bufhidden, vim.bo.swapfile = "nofile", "wipe", false
@@ -439,7 +528,7 @@ local function attach_maps()
       prompt = "Changed files",
       format_item = function(row)
         local file = contexts[row]
-        return ("%s  +%d -%d · %d open"):format(file.file, file.added, file.removed, counts[row] or 0)
+        return diff_render.header(file) .. (" · %d open"):format(counts[row] or 0) .. diff_render.label(file.status)
       end,
     }, function(row)
       if not row or not M.is_open() then return end
@@ -447,6 +536,10 @@ local function attach_maps()
       if target then vim.api.nvim_win_set_cursor(state.win, { target, 0 }) end
     end)
   end, "Choose changed file")
+  map("m", function() mark(false) end, "Mark file reviewed or undo mark")
+  map("M", function() mark(true) end, "Mark and go to next outstanding")
+  map("]u", function() outstanding(1) end, "Next outstanding file")
+  map("[u", function() outstanding(-1) end, "Previous outstanding file")
   map("]f", function() jump(state.layout.files, 1) end, "Next file")
   map("[f", function() jump(state.layout.files, -1) end, "Previous file")
   local function open_comment(direction)
@@ -464,6 +557,7 @@ local function attach_maps()
   map("[o", function() open_comment(-1) end, "Previous open comment")
   map("]c", function() jump(state.layout.hunks, 1) end, "Next hunk")
   map("[c", function() jump(state.layout.hunks, -1) end, "Previous hunk")
+  map("S", function() M.refresh(nil, not state.incremental) end, "Full diff / since last review")
   map("R", M.refresh, "Refresh diff")
   map("q", M.close, "Close review")
 end
@@ -497,6 +591,12 @@ function M.show_handoff(options)
     function() sync_runs(false) end,
     options
   )
+end
+
+function M.open_agents(ctx)
+  local owner = vim.api.nvim_get_current_win()
+  if owner == state.win and state.ctx and state.ctx.review_file == ctx.review_file then return M.show_runs() end
+  return require("locoreview.run_view").open(owner, ctx, nil, nil, true)
 end
 
 function M.show_runs()
@@ -555,15 +655,19 @@ function M.jump_to_run(run, close, target)
   end)
 end
 
-function M.refresh(items)
+function M.refresh(items, incremental)
+  if incremental == nil then incremental = state.incremental or false end
   if not M.is_open() then return end
-  local files, err = git_diff.parse(state.base)
+  local root = git.repo_root()
+  local path = fs.review_file_path(root)
+  local ctx = runs.context(root, path, state.base)
+  if not ctx then return ui.notify("Open a review in a Git checkout", vim.log.levels.ERROR) end
+  local files, err, review = checkpoints.capture(ctx, state.review)
+  if files and err then ui.notify(err, vim.log.levels.WARN) end
   if not files then
     ui.notify(err, vim.log.levels.ERROR)
     return
   end
-  local root = git.repo_root()
-  local path = fs.review_file_path(root)
   if not items then
     if path and fs.exists(path) then
       items, err = store.load(path)
@@ -575,10 +679,23 @@ function M.refresh(items)
       items = {}
     end
   end
-  local ctx = runs.context(root, path, state.base)
-  local saved = progress.capture(state)
-  if state.ctx and not vim.deep_equal(state.ctx, ctx) then
-    if saved then progress.write(state.ctx, "cursor", saved) end
+  if incremental then
+    if not review then return end
+    files, err = checkpoints.incremental(review)
+    if not files then return ui.notify(err, vim.log.levels.ERROR) end
+    review.files = files
+    if not next(review.records) and #files > 0 and not state.incremental then
+      ui.notify("No checkpoints yet. Showing the full diff until you mark files with m.")
+    end
+  end
+  local switching = state.incremental ~= incremental
+  local previous, saved = state.layout, progress.capture(state)
+  local changed_context = state.ctx and not vim.deep_equal(state.ctx, ctx)
+  if (switching or changed_context) and saved then
+    progress.write(state.ctx, progress.cursor_key(state.incremental), saved)
+  end
+  state.review, state.needs_refresh = review, false
+  if changed_context then
     saved = nil
     for _, key in ipairs({ "handoff_win", "runs_win" }) do
       if state[key] and vim.api.nvim_win_is_valid(state[key]) then vim.api.nvim_win_close(state[key], true) end
@@ -588,11 +705,35 @@ function M.refresh(items)
   state.review_file = path
   state.ctx = ctx
   state.active, state.frame = {}, 1
-  local rendered =
-    diff_render.build(files, items, state.base, anchor.resolver(state.base, false), anchor.reader(state.base))
+  local rendered = diff_render.build(
+    files,
+    items,
+    state.base,
+    anchor.resolver(state.base, false),
+    anchor.reader(state.base),
+    review and review.status,
+    incremental
+  )
+  if incremental and review.unavailable > 0 then
+    local warning = ("%d missing or damaged snapshots outside the full diff"):format(review.unavailable)
+    if #files == 0 then rendered.lines[1] = "  " .. warning .. " · S full diff" end
+    ui.notify(warning, vim.log.levels.WARN)
+  end
   state.layout = rendered.layout
   local lines, digits = rendered.lines, rendered.digits
-  local target, column = progress.restore(state.layout, saved or progress.read(ctx, "cursor"), lines)
+  if incremental then
+    for _, file in ipairs(review.full) do
+      if review.status[file.file] == "reviewed" then state.layout.reviewed = state.layout.reviewed + 1 end
+    end
+  end
+  state.incremental = incremental
+  local preference = progress.read(ctx, progress.cursor_key(incremental))
+  local target, column
+  if switching and not preference then
+    target = progress.switch(state.layout, saved, previous)
+  else
+    target, column = progress.restore(state.layout, not switching and saved or preference, lines)
+  end
   vim.bo[state.buf].modifiable = true
   vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
   vim.bo[state.buf].modifiable = false
@@ -616,8 +757,9 @@ function M.refresh(items)
   return true
 end
 
-function M.open(base)
-  if M.is_open() then
+function M.open(base, incremental, hints)
+  local existing, previous_base = M.is_open(), state.base
+  if existing then
     state.base = base or nil
     vim.api.nvim_set_current_win(state.win)
   else
@@ -670,12 +812,27 @@ function M.open(base)
       callback = function(event)
         if M.is_open() and (event.event == "VimLeavePre" or event.buf == state.buf) then
           local saved = progress.capture(state)
-          if saved then progress.write(state.ctx, "cursor", saved) end
+          if saved then progress.write(state.ctx, progress.cursor_key(state.incremental), saved) end
         end
       end,
     })
   end
-  M.refresh()
+  if not M.refresh(nil, incremental or false) then
+    if existing then
+      state.base = previous_base
+    else
+      M.close()
+    end
+    return
+  end
+  for _, path in ipairs(hints or {}) do
+    local row = state.layout.file_rows[path]
+    if row then
+      vim.api.nvim_win_set_cursor(state.win, { row, 0 })
+      break
+    end
+  end
+  return true
 end
 
 function M.close()

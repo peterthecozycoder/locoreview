@@ -61,6 +61,9 @@ describe("PR review", function()
       "Reattach",
       "Open source",
       "Next hunk",
+      ":ReviewReset",
+      "Full diff / since last review",
+      "Mark file reviewed or undo mark",
       "Close review",
     }) do
       assert.matches(action, text, 1, true)
@@ -106,7 +109,7 @@ describe("PR review", function()
   it("restores source positions across reopen and keeps comparisons separate", function()
     vim.api.nvim_win_set_cursor(0, { 3, 0 })
     pr.close()
-    pr.open("main")
+    pr.open("HEAD")
     assert.are.equal(1, vim.fn.line("."))
     vim.api.nvim_win_set_cursor(0, { 4, 0 })
     pr.open(false)
@@ -114,7 +117,7 @@ describe("PR review", function()
     table.insert(files, 1, { file = "first", status = "binary", stats = { added = 0, removed = 0 }, hunks = {} })
     pr.refresh()
     assert.are.equal("-old", vim.api.nvim_get_current_line())
-    pr.open("main")
+    pr.open("HEAD")
     assert.are.equal("+new", vim.api.nvim_get_current_line())
   end)
   it("falls back to the next open comment when the saved line changes", function()
@@ -147,10 +150,10 @@ describe("PR review", function()
   end)
   it("shows the comparison and escaped current path with virtual source numbers", function()
     files[1].file = "100%ok.lua"
-    pr.open("main")
+    pr.open("HEAD")
     local bar = vim.api.nvim_eval_statusline(vim.wo.winbar, { use_winbar = true }).str
     assert.matches("100%ok.lua", bar, 1, true)
-    assert.matches("main...HEAD", bar, 1, true)
+    assert.matches("HEAD...HEAD", bar, 1, true)
     local marks =
       vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("locoreview.pr"), 0, -1, { details = true })
     local numbers = {}
@@ -265,7 +268,7 @@ describe("PR review", function()
     end
     press("F")
     vim.ui.select = select
-    assert.are.equal("new.lua  +1 -1 · 2 open", label)
+    assert.are.equal("new.lua  +1 -1 · 2 open · ○ Unreviewed", label)
     assert.are.equal(1, vim.fn.line("."))
   end)
   it("shows the removed-line comment below the old side only", function()
@@ -379,5 +382,67 @@ describe("PR review", function()
     require("locoreview.git_diff").parse = function() return nil, "bad ref" end
     pr.refresh()
     assert.are.same(before, vim.api.nvim_buf_get_lines(0, 0, -1, false))
+  end)
+end)
+
+describe("file review controls", function()
+  local fixture = require("tests.run_fixture")
+  local pr = require("locoreview.pr_view")
+  local fs = require("locoreview.fs")
+  local git = require("tests.helpers").git
+  local ctx
+  before_each(function()
+    ctx = fixture.start()
+    fs.write("image", "a\0b")
+    fs.write("last", "new")
+    git("add", "image", "last")
+    pr.open()
+  end)
+  after_each(fixture.stop)
+
+  it("tracks metadata sections, wraps outstanding navigation and leaves open comments untouched", function()
+    local original = fs.read(ctx.review_file)
+    assert.matches("image.*Unreviewed", vim.api.nvim_get_current_line())
+    press("M")
+    assert.matches("last", vim.api.nvim_get_current_line())
+    assert.matches("1/3 reviewed", vim.wo.winbar)
+    press("[u")
+    assert.matches("work.txt", vim.api.nvim_get_current_line())
+    press("]u")
+    assert.matches("last", vim.api.nvim_get_current_line())
+    press("]f")
+    press("m")
+    assert.matches("✓ Reviewed", vim.api.nvim_get_current_line())
+    local label
+    vim.ui.select = function(rows, opts) label = opts.format_item(rows[3]) end
+    press("F")
+    assert.matches("2 open · ✓ Reviewed", label)
+    assert.are.equal(original, fs.read(ctx.review_file))
+    pr.close()
+    pr.open()
+    assert.matches("2/3 reviewed", vim.wo.winbar)
+    press("m")
+    assert.matches("Unreviewed", vim.api.nvim_get_current_line())
+    assert.matches("1/3 reviewed", vim.wo.winbar)
+    fs.write("image", "updated\0data")
+    press("R")
+    assert.matches("image.-↻ Changed", fixture.lines())
+    assert.matches("0/3 reviewed", vim.wo.winbar)
+  end)
+
+  it("requires confirmation before clearing marks and ignores displaced comments", function()
+    press("m")
+    vim.ui.select = function(_, _, cb) cb("no") end
+    vim.cmd("ReviewReset")
+    assert.matches("1/3 reviewed", vim.wo.winbar)
+    vim.ui.select = function(_, _, cb) cb("yes") end
+    vim.cmd("ReviewReset")
+    assert.matches("0/3 reviewed", vim.wo.winbar)
+    fs.write("work.txt", "one\n")
+    press("R")
+    press("]o")
+    assert.matches("Outside this diff", vim.api.nvim_get_current_line())
+    press("M")
+    assert.matches("0/2 reviewed", vim.wo.winbar)
   end)
 end)
