@@ -6,6 +6,7 @@ local parser = require("locoreview.parser")
 local types = require("locoreview.types")
 local util = require("locoreview.util")
 
+---@return Locoreview.Comment[]? items, string? error
 function M.load(path)
   local target = path or fs.review_file_path()
   if not target then return nil, "unable to resolve review file path" end
@@ -59,22 +60,24 @@ local function new_thread()
 end
 
 function M.insert(items, fields)
-  local next = util.deepcopy(items or {})
+  local updated_items = util.deepcopy(items or {})
   local ts = util.now_utc()
   local item_data = util.deepcopy(fields or {})
-  item_data.id = M.next_id(next)
+  item_data.id = M.next_id(updated_items)
   item_data.thread = new_thread()
   item_data.created_at = item_data.created_at or ts
   item_data.updated_at = ts
   local new_item, err = types.new_item(item_data)
   if not new_item then return nil, err end
-  table.insert(next, new_item)
-  return next, new_item
+  table.insert(updated_items, new_item)
+  return updated_items, new_item
 end
 
+-- The full editor can correct any status directly. Quick actions use
+-- transition() below to restrict changes to closing or reopening a comment.
 function M.update(items, id, fields)
-  local next = util.deepcopy(items or {})
-  for _, item in ipairs(next) do
+  local updated_items = util.deepcopy(items or {})
+  for _, item in ipairs(updated_items) do
     if item.id == id then
       if item.status ~= "open" and fields and fields.status == "open" then item.assigned_to = nil end
       for key, value in pairs(fields or {}) do
@@ -87,18 +90,18 @@ function M.update(items, id, fields)
       for key, value in pairs(validated) do
         item[key] = value
       end
-      return next, item
+      return updated_items, item
     end
   end
   return nil, string.format("item not found: %s", tostring(id))
 end
 
 function M.delete(items, id)
-  local next = util.deepcopy(items or {})
-  for i, item in ipairs(next) do
+  local updated_items = util.deepcopy(items or {})
+  for i, item in ipairs(updated_items) do
     if item.id == id then
-      table.remove(next, i)
-      return next
+      table.remove(updated_items, i)
+      return updated_items
     end
   end
   return nil, string.format("item not found: %s", tostring(id))
@@ -125,8 +128,8 @@ function M.delete_by_statuses(items, statuses)
 end
 
 function M.transition(items, id, new_status)
-  local next = util.deepcopy(items or {})
-  for _, item in ipairs(next) do
+  local updated_items = util.deepcopy(items or {})
+  for _, item in ipairs(updated_items) do
     if item.id == id then
       if not types.is_valid_transition(item.status, new_status) then
         return nil, string.format("invalid transition: %s -> %s", item.status, tostring(new_status))
@@ -134,7 +137,7 @@ function M.transition(items, id, new_status)
       if new_status == "open" then item.assigned_to = nil end
       item.status = new_status
       item.updated_at = util.now_utc()
-      return next, item
+      return updated_items, item
     end
   end
   return nil, string.format("item not found: %s", tostring(id))

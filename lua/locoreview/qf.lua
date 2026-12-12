@@ -24,7 +24,7 @@ local function review_rows(path)
 end
 
 function M.populate(items, filter, review_path)
-  local root = git.repo_root()
+  local root = git.repo_root(vim.fn.getcwd())
   if not root or root == "" then
     local err = "could not determine repository root"
     ui.notify(err, vim.log.levels.ERROR)

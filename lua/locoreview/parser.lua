@@ -2,10 +2,7 @@ local M = {}
 
 local fs = require("locoreview.fs")
 local types = require("locoreview.types")
-local LEGACY_HEADER = "^##%s+RV%-%d+%s*$"
-local GROUPED_HEADER = "^###%s+RV%-%d+%s*$"
-local ITEM_ID_PATTERN = "^###?%s+(RV%-%d+)%s*$"
-local SEPARATOR_PATTERN = "^%-%-%-%s*$"
+local markdown = require("locoreview.markdown")
 
 local function split_lines(text)
   local lines = {}
@@ -27,21 +24,6 @@ local function trim_blank_edges(value)
   return table.concat(lines, "\n")
 end
 
-local function unescape_line(line)
-  if line:sub(1, 1) ~= "\\" then return line end
-  local rest = line:sub(2)
-  if
-    rest:match("^\\")
-    or rest:match("^%-%-%-%s*$")
-    or rest:match("^###?%s+RV%-%d+%s*$")
-    or rest:match("^requested_change:%s*$")
-    or rest:match("^agent_reply: ")
-  then
-    return rest
-  end
-  return line
-end
-
 local function parse_scalar_line(line)
   local key, value = line:match("^([%a_]+):%s*(.-)%s*$")
   if not key then return nil end
@@ -50,10 +32,10 @@ end
 
 local function parse_item(lines, start_i, commit)
   local header = lines[start_i]
-  local id = header:match(ITEM_ID_PATTERN)
+  local id = header:match(markdown.ITEM_ID_PATTERN)
   if not id then return nil, nil, string.format("line %d: malformed item header", start_i) end
 
-  local header_pattern = commit and GROUPED_HEADER or LEGACY_HEADER
+  local header_pattern = commit and markdown.GROUPED_HEADER or markdown.LEGACY_HEADER
   local item = { id = id, commit = commit }
   local i = start_i + 1
 
@@ -67,7 +49,7 @@ local function parse_item(lines, start_i, commit)
       i = i + 1
       break
     end
-    if line:match(header_pattern) or line:match(SEPARATOR_PATTERN) then
+    if line:match(header_pattern) or line:match(markdown.SEPARATOR_PATTERN) then
       return nil, nil, string.format("line %d: missing required field: issue", i)
     end
 
@@ -78,31 +60,31 @@ local function parse_item(lines, start_i, commit)
 
   item.replies = nil
   local issue_lines = {}
-  while i <= #lines and not lines[i]:match("^requested_change:%s*$") do
-    if lines[i]:match(header_pattern) or lines[i]:match(SEPARATOR_PATTERN) then break end
-    table.insert(issue_lines, unescape_line(lines[i]))
+  while i <= #lines and not lines[i]:match(markdown.REQUESTED_CHANGE) do
+    if lines[i]:match(header_pattern) or lines[i]:match(markdown.SEPARATOR_PATTERN) then break end
+    table.insert(issue_lines, markdown.unescape_line(lines[i]))
     i = i + 1
   end
 
   item.issue = trim_blank_edges(table.concat(issue_lines, "\n"))
   item.requested_change = ""
 
-  if i <= #lines and lines[i]:match("^requested_change:%s*$") then
+  if i <= #lines and lines[i]:match(markdown.REQUESTED_CHANGE) then
     i = i + 1
     local requested_change_lines = {}
     while i <= #lines do
-      if lines[i]:match(SEPARATOR_PATTERN) then
+      if lines[i]:match(markdown.SEPARATOR_PATTERN) then
         i = i + 1
         break
       end
       if lines[i]:match(header_pattern) then break end
-      local json = lines[i]:match("^agent_reply: (.*)")
+      local json = lines[i]:match(markdown.AGENT_REPLY)
       local reply = json and require("locoreview.replies").decode(json)
       if reply then
         item.replies = item.replies or {}
         table.insert(item.replies, reply)
       else
-        table.insert(requested_change_lines, unescape_line(lines[i]))
+        table.insert(requested_change_lines, markdown.unescape_line(lines[i]))
       end
       i = i + 1
     end
@@ -170,12 +152,12 @@ function M.parse(content)
   i = i + 1
 
   while i <= #lines do
-    if lines[i]:match("^%s*$") or lines[i]:match(SEPARATOR_PATTERN) then
+    if lines[i]:match("^%s*$") or lines[i]:match(markdown.SEPARATOR_PATTERN) then
       i = i + 1
     elseif lines[i]:match("^## Commit [%da-f]+$") then
       commit = lines[i]:match("^## Commit ([%da-f]+)$")
       i = i + 1
-    elseif lines[i]:match(commit and GROUPED_HEADER or LEGACY_HEADER) then
+    elseif lines[i]:match(commit and markdown.GROUPED_HEADER or markdown.LEGACY_HEADER) then
       local item, next_i, err = parse_item(lines, i, commit)
       if not item then return nil, err end
       if seen[item.id] then return nil, string.format("duplicate id: %s", item.id) end

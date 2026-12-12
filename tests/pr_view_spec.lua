@@ -1,12 +1,7 @@
+local press = require("tests.helpers").press
 describe("PR review", function()
   local pr, path, files, added
   local original_parse, clipboard_file
-  local function press(key)
-    for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
-      if map.lhs == key then return map.callback() end
-    end
-    error("missing mapping: " .. key)
-  end
   before_each(function()
     path = vim.fn.tempname()
     require("locoreview.config").setup({ review_file = path })

@@ -12,14 +12,65 @@ describe("comment persistence", function()
   after_each(function()
     if buf and vim.api.nvim_buf_is_valid(buf) then vim.api.nvim_buf_delete(buf, { force = true }) end
     buf = nil
+    vim.fn.delete(path .. ".lock")
     vim.fn.delete(path)
   end)
+  it("protects a live writer and reports how to recover an abandoned lock", function()
+    local lock = path .. ".lock"
+    local function blocked()
+      local owner = fs.read(lock)
+      local ok, err = fs.with_lock(path, function() error("entered locked section") end, 1)
+      assert.is_nil(ok)
+      assert.matches(lock, err, 1, true)
+      assert.matches("no writer", err, 1, true)
+      assert.are.equal(owner, fs.read(lock))
+    end
+    assert(fs.with_lock(path, function()
+      assert.are.equal(vim.fn.getpid(), tonumber(fs.read(lock)))
+      blocked()
+      return true
+    end))
+    local result = vim
+      .system({
+        vim.v.progpath,
+        "--headless",
+        "-u",
+        "NONE",
+        "-i",
+        "NONE",
+        "-c",
+        "lua vim.opt.rtp:append(vim.fn.getcwd()); require('locoreview.fs').with_lock("
+          .. string.format("%q", path)
+          .. ", function() os.exit(0) end)",
+        "-c",
+        "cq",
+      })
+      :wait()
+    assert.are.equal(0, result.code, result.stderr)
+    assert.is_true(fs.exists(lock))
+    blocked()
+    assert(os.remove(lock))
+    assert(fs.with_lock(path, function() return true end))
+    assert.is_false(fs.exists(lock))
+  end)
+
   it("round-trips Markdown separators, headers and backslashes", function()
-    local items = item("Before\n---\n## RV-10000\nrequested_change:\n\\literal\nAfter")
+    local items =
+      item("Before\n---\n## RV-10000\n### RV-10001\nagent_reply: literal\nrequested_change:\n\\literal\nAfter")
+    items[1].requested_change = items[1].issue
     items[1].id = "RV-10000"
     assert.is_true(store.save(path, items))
     assert.are.same(items, store.load(path))
   end)
+  it("rejects paths that cannot round-trip through a Markdown field", function()
+    for _, file in ipairs({ "a\nb", "a\rb", " a", "b " }) do
+      local saved, err = store.add(path, { file = file, line = 1, severity = "low", status = "open", issue = "Check" })
+      assert.is_nil(saved)
+      assert.matches("Review paths", err)
+      assert.is_false(fs.exists(path))
+    end
+  end)
+
   it("upgrades a legacy comment on edit and keeps its thread across changes", function()
     local original =
       "# Review Comments\n## RV-0001\nfile: a.lua\nline: 1\nseverity: low\nstatus: open\nissue:\nOriginal"

@@ -54,7 +54,7 @@ function M.refresh(items)
   if not enabled then return end
 
   local cfg = config.get()
-  local root = git.repo_root()
+  local root = git.repo_root(vim.fn.getcwd())
   local show_virtual = cfg.signs and cfg.signs.virtual_text == true
   local priority = (cfg.signs and cfg.signs.priority) or DEFAULT_PRIORITY
 

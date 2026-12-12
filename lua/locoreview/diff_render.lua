@@ -1,0 +1,135 @@
+-- Build the diff and its navigation index without accessing editor state.
+local M = {}
+
+---@param files Locoreview.FileDiff[]
+---@param items Locoreview.Comment[]
+---@param base string?
+---@param resolve fun(item: Locoreview.Comment): integer?, string, string[]?
+---@param read_legacy fun(file: string, side: string): string[]?
+function M.build(files, items, base, resolve, read_legacy)
+  local layout = {
+    rows = {},
+    contexts = {},
+    files = {},
+    hunks = {},
+    file_rows = {},
+    positions = {},
+    cards = {},
+    reattachable = {},
+    open_rows = {},
+    open_count = 0,
+  }
+  local lines, highlights, rows_by_side = {}, {}, {}
+  local context
+  local numbers, digits = {}, 1
+  local function append(text, hl, loc)
+    table.insert(lines, text)
+    if hl then table.insert(highlights, { #lines - 1, hl }) end
+    layout.rows[#lines], layout.contexts[#lines] = loc, context
+  end
+  local function index(file, side, line)
+    local key = side .. ":" .. file
+    rows_by_side[key] = rows_by_side[key] or {}
+    rows_by_side[key][line] = #lines
+  end
+  for i, file in ipairs(files) do
+    context = { file = file.file, index = i, added = file.stats.added, removed = file.stats.removed }
+    local old_text, new_text = {}, {}
+    layout.file_rows[file.file], layout.file_rows[file.old_file or file.file] = #lines + 1, #lines + 1
+    table.insert(layout.files, #lines + 1)
+    append(string.format("%s  +%d -%d", file.file, file.stats.added, file.stats.removed), "Title")
+    if #file.hunks == 0 then append("  " .. file.status .. " (no text hunks)", "Comment") end
+    for _, hunk in ipairs(file.hunks) do
+      table.insert(layout.hunks, #lines + 1)
+      append(hunk.header, "DiffChange")
+      for _, line in ipairs(hunk.lines) do
+        local old = line.type == "remove"
+        append(line.text, old and "DiffDelete" or (line.type == "add" and "DiffAdd" or nil), {
+          file = old and file.old_file or file.file,
+          line = old and line.old_line or line.new_line,
+          side = old and "old" or "new",
+          comments = {},
+          content = old and old_text or new_text,
+        })
+        numbers[#lines] = { line.old_line or "", line.new_line or "" }
+        digits = math.max(digits, #tostring(line.old_line or ""), #tostring(line.new_line or ""))
+        if line.old_line then
+          old_text[line.old_line] = line.text:sub(2)
+          index(file.old_file, "old", line.old_line)
+        end
+        if line.new_line then
+          new_text[line.new_line] = line.text:sub(2)
+          index(file.file, "new", line.new_line)
+        end
+      end
+    end
+    append("")
+  end
+  if #lines == 0 then
+    context = {}
+    append(base and "  no changes against " .. base or "  no uncommitted changes")
+  end
+  for order, item in ipairs(items) do
+    local side = item.line_ref
+    local first, file, contents = resolve(item)
+    local last_row
+    if first then
+      local rows = rows_by_side[side .. ":" .. file] or {}
+      for line = first, first + (item.end_line or item.line) - item.line do
+        local row = rows[line]
+        if row then
+          table.insert(layout.rows[row].comments, item)
+          last_row = row
+        end
+      end
+    end
+    local placement
+    if last_row then
+      layout.cards[last_row] = layout.cards[last_row] or {}
+      table.insert(layout.cards[last_row], item)
+    else
+      -- Older reviews only recorded coordinates. Offer the actual saved row
+      -- when it exists, including after the last hunk has been committed.
+      if not item.anchor then
+        contents = read_legacy(file, side)
+        if not contents or not contents[first] then first = nil end
+      end
+      local excerpt = item.anchor and item.anchor.selected[1]
+        or (first and contents[first])
+        or item.issue:match("[^\n]*")
+      placement = first and "Outside this diff" or "Needs reattachment"
+      context = { file = file, placement = placement }
+      local line = first or item.line
+      append(string.format("%s · %s · %s:%d · %s", placement, item.id, file, line, excerpt), "Comment", {
+        file = file,
+        side = side,
+        line = line,
+        comments = { item },
+        unplaced = not first,
+        content = first and contents or nil,
+        snapshot = first and (side == "old" or base) and contents or nil,
+      })
+    end
+    layout.positions[item.id] =
+      { file = file, line = first, row = last_row or #lines, order = order, item = item, placement = placement }
+    if not first or not item.anchor then table.insert(layout.reattachable, item) end
+  end
+  local seen = {}
+  for _, entry in pairs(layout.positions) do
+    if entry.item.status == "open" then
+      layout.open_count = layout.open_count + 1
+      if not seen[entry.row] then table.insert(layout.open_rows, entry.row) end
+      seen[entry.row] = true
+    end
+  end
+  table.sort(layout.open_rows)
+  return {
+    layout = layout,
+    lines = lines,
+    highlights = highlights,
+    numbers = numbers,
+    digits = digits,
+  }
+end
+
+return M

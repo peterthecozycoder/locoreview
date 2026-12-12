@@ -1,3 +1,4 @@
+local press = require("tests.helpers").press
 -- Exercise capture and relocation through the public commands, without depending
 -- on how anchors are encoded in review.md.
 describe("content-aware review comments", function()
@@ -7,25 +8,7 @@ describe("content-aware review comments", function()
   local issue = "Check the cache lookup"
   local block = { "begin", "prepare", "lookup", "return cached", "finish", "cleanup", "end" }
 
-  local function git(...)
-    local output = vim.fn.system({
-      "git",
-      "-c",
-      "user.name=Review",
-      "-c",
-      "user.email=test@example.org",
-      "-c",
-      "commit.gpgsign=false",
-      ...,
-    })
-    assert.are.equal(0, vim.v.shell_error, output)
-  end
-
-  local function press(key)
-    local mapping = vim.fn.maparg(key, "n", false, true)
-    assert.is_function(mapping.callback, "missing mapping " .. key)
-    mapping.callback()
-  end
+  local git = require("tests.helpers").git
 
   local function save_comment()
     api.nvim_buf_set_lines(0, 0, 1, false, { issue })

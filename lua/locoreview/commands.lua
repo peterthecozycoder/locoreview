@@ -18,7 +18,7 @@ local function buffer_path()
     ui.notify("place the cursor in a source file", vim.log.levels.WARN)
     return
   end
-  local root = git.repo_root()
+  local root = git.repo_root(vim.fn.getcwd())
   if root and vim.startswith(abs, root .. "/") then return abs:sub(#root + 2) end
   return vim.fn.fnamemodify(abs, ":.")
 end

@@ -36,10 +36,35 @@ local function is_status(value) return type(value) == "string" and M.STATUS[valu
 
 local function is_severity(value) return type(value) == "string" and M.SEVERITY[value] ~= nil end
 
+---@class Locoreview.Comment
+---@field id string
+---@field thread? string Persistent identity, absent on legacy comments.
+---@field commit? string
+---@field file string
+---@field line integer
+---@field end_line? integer
+---@field line_ref "old"|"new"
+---@field anchor? Locoreview.Anchor
+---@field severity "low"|"medium"|"high"
+---@field status "open"|"fixed"|"blocked"|"wontfix"
+---@field issue string
+---@field requested_change string
+---@field author? string
+---@field assigned_to? string
+---@field replies? table[]
+---@field created_at string
+---@field updated_at string
+
+---@return Locoreview.Comment? item, string? error
 function M.new_item(fields)
   if type(fields) ~= "table" then return nil, "fields must be a table" end
 
   if type(fields.file) ~= "string" or fields.file == "" then return nil, "missing required field: file" end
+
+  if fields.file:find("[\r\n]") then return nil, "Review paths cannot contain line breaks" end
+  if fields.file:match("^%s") or fields.file:match("%s$") then
+    return nil, "Review paths cannot start or end with whitespace"
+  end
 
   local line = tonumber(fields.line)
   if not line or line < 1 or line % 1 ~= 0 then return nil, "missing required field: line" end

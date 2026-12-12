@@ -1,16 +1,6 @@
+local press = require("tests.helpers").press
 describe("comment workflow", function()
   local path, source
-  local function press(key)
-    for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
-      if
-        vim.api.nvim_replace_termcodes(map.lhs, true, false, true)
-        == vim.api.nvim_replace_termcodes(key, true, false, true)
-      then
-        return map.callback()
-      end
-    end
-    error("save mapping not found")
-  end
   before_each(function()
     path = vim.fn.tempname()
     require("locoreview").setup({ review_file = path, keymaps = false })

@@ -43,8 +43,28 @@ end
 
 function M.directory(ctx, id) return ctx.dir .. "/runs/" .. id end
 
+---@class Locoreview.Run
+---@field id integer
+---@field uid? string
+---@field agent string
+---@field review_file string
+---@field root string
+---@field instructions? string
+---@field status "starting"|"running"|"stopping"|"finished"|"failed"|"interrupted"|"stopped"
+---@field started integer
+---@field ended? integer
+---@field worker_pid? integer
+---@field agent_pid? integer
+---@field can_stop? boolean
+---@field exit_code? integer
+---@field detail? string
+---@field comments {id: string, file: string, thread: string}[]
+---@field results? table<string, table> Indexed by comment ID.
+
+---@return Locoreview.Run? run, string? error
 function M.record(dir) return read_json(dir .. "/run.json") end
 
+---@param run Locoreview.Run?
 function M.is_active(run) return run and (run.status == "running" or run.status == "stopping") end
 
 local function remove_run(registry, id)
@@ -314,6 +334,7 @@ function M.launch(ctx, agent, ids, confirmed, options)
       end
       local dir = M.directory(ctx, id)
       vim.fn.mkdir(dir, "p", 448)
+      ---@type Locoreview.Run
       local run = {
         id = id,
         uid = uid,

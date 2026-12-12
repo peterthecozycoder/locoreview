@@ -1,3 +1,4 @@
+local markdown = require("locoreview.markdown")
 local M = {}
 
 local function id_number(id)
@@ -10,17 +11,7 @@ local function append_block(lines, key, text)
   local value = tostring(text or "")
   if value ~= "" then
     for line in (value .. "\n"):gmatch("([^\n]*)\n") do
-      -- Escape structural markers so multiline Markdown cannot split an item.
-      if
-        line:match("^\\")
-        or line:match("^%-%-%-%s*$")
-        or line:match("^###?%s+RV%-%d+%s*$")
-        or line:match("^requested_change:%s*$")
-        or line:match("^agent_reply: ")
-      then
-        line = "\\" .. line
-      end
-      table.insert(lines, line)
+      table.insert(lines, markdown.escape_line(line))
     end
   end
 end

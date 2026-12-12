@@ -1,31 +1,46 @@
--- git_diff.lua
--- Parses `git diff <base>...HEAD` into structured per-file data.
---
--- FileDiff shape:
---   file      string  – current (new) path relative to repo root
---   old_file  string  – old path (same as file unless renamed)
---   status    string  – "modified"|"added"|"deleted"|"renamed"|"binary"
---   stats     {added=N, removed=N}
---   diff_hash string  – sha256 of the raw diff text for this file
---   hunks     []Hunk
---
--- Hunk shape:
---   header    string  – the @@ … @@ line
---   old_start, old_count, new_start, new_count   integers
---   lines     []DiffLine
---
--- DiffLine shape:
---   type      string  – "add"|"remove"|"context"
---   text      string  – the raw diff line (including the +/-/space prefix)
---   old_line  integer|nil  – 1-indexed line in the old file
---   new_line  integer|nil  – 1-indexed line in the new file
+---@class Locoreview.DiffLine
+---@field type "add"|"remove"|"context"
+---@field text string Includes the diff prefix.
+---@field old_line? integer
+---@field new_line? integer
+
+---@class Locoreview.Hunk
+---@field header string
+---@field old_start integer
+---@field old_count integer
+---@field new_start integer
+---@field new_count integer
+---@field lines Locoreview.DiffLine[]
+
+---@class Locoreview.FileDiff
+---@field file string Repository-relative path.
+---@field old_file string Original path before a rename.
+---@field status "modified"|"added"|"deleted"|"renamed"|"binary"
+---@field stats { added: integer, removed: integer }
+---@field diff_hash string
+---@field hunks Locoreview.Hunk[]
 
 local M = {}
 
-local function run(cmd)
-  local out = vim.fn.systemlist(cmd)
-  if vim.v.shell_error ~= 0 then return nil, table.concat(out or {}, "\n") end
-  return out
+local git = require("locoreview.git")
+
+-- Even with core.quotePath=false, Git C-quotes control characters, quotes
+-- and backslashes. Decode the quoted path once.
+local escapes = { a = "\a", b = "\b", t = "\t", n = "\n", v = "\v", f = "\f", r = "\r", ['"'] = '"', ["\\"] = "\\" }
+local function path_text(path)
+  if path:sub(1, 1) ~= '"' then return path end
+  return (
+    path:sub(2, -2):gsub("\\([0-7]?[0-7]?.)", function(code) return escapes[code] or string.char(tonumber(code, 8)) end)
+  )
+end
+
+-- Non-renames have identical paths. Matching both copies handles spaces
+-- (including " b/") and binary changes without --- / +++ headers.
+local function same_path(header)
+  local plain = header:match("^diff %-%-git a/(.*) b/%1$")
+  if plain then return plain end
+  local quoted = header:match('^diff %-%-git "a/(.*)" "b/%1"$')
+  if quoted then return path_text('"' .. quoted .. '"') end
 end
 
 -- Parse "@@ -old_start[,old_count] +new_start[,new_count] @@ ..."
@@ -57,7 +72,7 @@ local function flush(files, current, current_hunk, raw_for_hash)
     table.insert(current.hunks, current_hunk)
   end
   current.diff_hash = vim.fn.sha256(table.concat(raw_for_hash, "\n"))
-  if current.file ~= "" then table.insert(files, current) end
+  table.insert(files, current)
 end
 
 -- Parse a git diff.
@@ -65,29 +80,22 @@ end
 -- base_ref  nil   → diff working tree against HEAD (all uncommitted changes)
 --           string → diff that ref...HEAD (PR / branch-comparison style)
 --
--- Returns a list of FileDiff tables, or nil + error string.
+---@param base_ref string?
+---@return Locoreview.FileDiff[]? files, string? error
 function M.parse(base_ref)
-  local cmd
-  if base_ref then
-    -- Three-dot: changes from the merge-base of <ref> and HEAD up to HEAD.
-    -- This mirrors what a GitHub PR shows.
-    cmd = {
-      "git",
-      "-c",
-      "core.quotePath=false",
-      "diff",
-      "--find-renames",
-      "--unified=3",
-      "--no-color",
-      base_ref .. "...HEAD",
-    }
-  else
-    -- Default: everything that differs between HEAD and the working tree
-    -- (staged + unstaged).  Equivalent to `git diff HEAD`.
-    cmd = { "git", "-c", "core.quotePath=false", "diff", "--find-renames", "--unified=3", "--no-color", "HEAD" }
-  end
-
-  local raw, err = run(cmd)
+  local raw, err = git.run({
+    "git",
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--find-renames",
+    "--unified=3",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    base_ref and base_ref .. "...HEAD" or "HEAD",
+    "--",
+  })
   if not raw then return nil, err or "git diff failed" end
 
   local files = {}
@@ -104,11 +112,10 @@ function M.parse(base_ref)
       raw_for_hash = { line }
       in_header = true
 
-      -- Extract paths from "diff --git a/X b/Y" (non-greedy for a/ part)
-      local a_path, b_path = line:match("^diff %-%-git a/(.-) b/(.+)$")
+      local path = same_path(line)
       current = {
-        file = b_path or "",
-        old_file = a_path or b_path or "",
+        file = path or "",
+        old_file = path or "",
         status = "modified",
         stats = { added = 0, removed = 0 },
         hunks = {},
@@ -131,21 +138,11 @@ function M.parse(base_ref)
           current.status = "deleted"
         elseif line:match("^rename from ") then
           current.status = "renamed"
-          current.old_file = line:sub(13) -- "rename from " = 12 chars
+          current.old_file = path_text(line:sub(13))
         elseif line:match("^rename to ") then
-          current.file = line:sub(11) -- "rename to "   = 10 chars
+          current.file = path_text(line:sub(11))
         elseif line:match("^Binary files") then
           current.status = "binary"
-        elseif line:match("^%-%-%- ") then
-          -- "--- a/path" → strip "--- " (4) then optional "a/" prefix
-          local path = line:sub(5):gsub("\t$", "")
-          if path:match("^a/") then path = path:sub(3) end
-          if path ~= "/dev/null" then current.old_file = path end
-        elseif line:match("^%+%+%+ ") then
-          -- "+++ b/path" → strip "+++ " (4) then optional "b/" prefix
-          local path = line:sub(5):gsub("\t$", "")
-          if path:match("^b/") then path = path:sub(3) end
-          if path ~= "/dev/null" then current.file = path end
         end
 
       -- ── Hunk header ───────────────────────────────────────────────────────
@@ -207,6 +204,12 @@ function M.parse(base_ref)
   end
 
   flush(files, current, current_hunk, raw_for_hash)
+  for _, file in ipairs(files) do
+    if file.file == "" or file.old_file == "" then return nil, "Could not read a file path from the Git patch" end
+    if file.file:find("[\r\n]") or file.old_file:find("[\r\n]") then
+      return nil, "Review paths cannot contain line breaks"
+    end
+  end
   return files
 end
 

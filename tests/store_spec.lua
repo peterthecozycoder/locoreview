@@ -58,6 +58,23 @@ describe("review store", function()
     assert.is_truthy(err)
   end)
 
+  it("allows the editor to correct a closed status and clears assignment on reopen", function()
+    local items, item = assert(store.insert({}, {
+      file = "a.lua",
+      line = 1,
+      severity = "low",
+      status = "fixed",
+      issue = "Check",
+      assigned_to = "Scout",
+    }))
+    local corrected = assert(store.update(items, item.id, { status = "blocked" }))
+    assert.are.equal("blocked", corrected[1].status)
+    assert.are.equal("Scout", corrected[1].assigned_to)
+    assert.is_nil(store.update(corrected, item.id, { status = "unknown" }))
+    local reopened = assert(store.update(corrected, item.id, { status = "open" }))
+    assert.is_nil(reopened[1].assigned_to)
+  end)
+
   it("returns error when deleting missing item", function()
     local _, err = store.delete({}, "RV-9999")
     assert.is_truthy(err)

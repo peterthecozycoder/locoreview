@@ -1,17 +1,7 @@
 local M = {}
 
 local config = require("locoreview.config")
-
-local function has_vim() return type(vim) == "table" end
-
-local function current_cwd()
-  if has_vim() and vim.fn and vim.fn.getcwd then return vim.fn.getcwd() end
-  local p = io.popen("pwd")
-  if not p then return nil end
-  local cwd = p:read("*l")
-  p:close()
-  return cwd
-end
+local git = require("locoreview.git")
 
 local function absolute_path(path)
   if not path or path == "" then return false end
@@ -31,29 +21,11 @@ local function ensure_parent_dir(path)
   local dir = path:match("^(.*)/[^/]+$")
   if not dir or dir == "" then return true end
 
-  if has_vim() and vim.uv then return M.mkdir(dir, 493) end
-
-  local ok = os.execute("mkdir -p '" .. dir:gsub("'", "'\"'\"'") .. "'")
-  return ok == true or ok == 0
-end
-
-function M.repo_root()
-  if has_vim() and vim.fn and vim.fn.systemlist then
-    local out = vim.fn.systemlist({ "git", "rev-parse", "--show-toplevel" })
-    if vim.v and vim.v.shell_error == 0 and out[1] and out[1] ~= "" then return out[1] end
-    return nil
-  end
-
-  local p = io.popen("git rev-parse --show-toplevel 2>/dev/null")
-  if not p then return nil end
-  local root = p:read("*l")
-  p:close()
-  if not root or root == "" then return nil end
-  return root
+  return M.mkdir(dir, 493)
 end
 
 function M.review_file_path(root)
-  root = root or M.repo_root() or current_cwd()
+  root = root or git.repo_root(vim.fn.getcwd())
   if not root then return nil end
 
   local cfg = config.get()
@@ -83,7 +55,7 @@ function M.write(path, content)
   if not path or path == "" then return false end
   if not ensure_parent_dir(path) then return false end
 
-  local suffix = has_vim() and vim.fn and vim.fn.tempname and vim.fn.tempname():match("[^/]+$") or tostring(os.time())
+  local suffix = vim.fn.tempname():match("[^/]+$")
   local tmp = path .. ".tmp." .. suffix
   local file = io.open(tmp, "w")
   if not file then return false end
@@ -105,7 +77,15 @@ function M.with_lock(path, callback, attempts)
     if fd or code ~= "EEXIST" then break end
     if attempt < attempts then vim.uv.sleep(10) end
   end
+  if not fd and code == "EEXIST" then
+    local pid = tonumber(M.read(lock))
+    local owner = pid and (" (PID %d)"):format(pid) or ""
+    return nil,
+      "Review lock " .. lock .. owner .. " exists. Retry or remove it only after confirming no writer is active."
+  end
   if not fd then return nil, "unable to lock review file: " .. tostring(err) end
+  -- Diagnostic only. A PID can be reused, so never break a lock automatically.
+  vim.uv.fs_write(fd, tostring(vim.fn.getpid()), 0)
   local ok, result, detail = pcall(callback)
   vim.uv.fs_close(fd)
   vim.uv.fs_unlink(lock)

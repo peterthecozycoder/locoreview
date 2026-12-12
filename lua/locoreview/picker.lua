@@ -76,7 +76,7 @@ local function jump_to(item)
     })
     return true
   end
-  local root = git.repo_root()
+  local root = git.repo_root(vim.fn.getcwd())
   if not root or root == "" then
     ui.notify("could not determine repository root", vim.log.levels.ERROR)
     return false

@@ -1,12 +1,6 @@
+local press = require("tests.helpers").press
 describe("comment view", function()
   local path, store, view, buf, win, original_confirm
-  local function press(key)
-    local term = vim.api.nvim_replace_termcodes(key, true, false, true)
-    for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
-      if vim.api.nvim_replace_termcodes(map.lhs, true, false, true) == term then return map.callback() end
-    end
-    error("missing mapping " .. key)
-  end
   local function contents() return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") end
   local function add(items, fields)
     return (
@@ -132,6 +126,25 @@ describe("comment view", function()
     assert.are.equal("Second comment", items[1].issue)
     assert.are.equal("Arrived while confirming", items[2].issue)
   end)
+  it("warns and preserves the draft when another editor updates the same thread", function()
+    buf, win = view.open(path)
+    press("e")
+    local editor = vim.api.nvim_get_current_win()
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, { "Local draft" })
+    local selected = store.load(path)[1]
+    assert(store.mutate(path, selected, store.update, { issue = "Other edit" }))
+    local ui = require("locoreview.ui")
+    local original, notice = ui.notify
+    ui.notify = function(message) notice = message end
+    local ok, err = pcall(press, "<C-s>")
+    ui.notify = original
+    assert(ok, err)
+    assert.matches("RV-0001 changed", notice, 1, true)
+    assert.are.equal("Other edit", store.load(path)[1].issue)
+    assert.are.equal(editor, vim.api.nvim_get_current_win())
+    assert.are.equal("Local draft", vim.api.nvim_get_current_line())
+  end)
+
   local function replace_selected()
     local original = store.load(path)[2]
     local items = assert(store.mutate(path, original, store.delete))

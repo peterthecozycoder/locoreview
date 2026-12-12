@@ -1,6 +1,12 @@
 local M = {}
 local git = require("locoreview.git")
 
+---@class Locoreview.Anchor
+---@field before string[]
+---@field selected string[]
+---@field after string[]
+
+---@return Locoreview.Anchor?
 function M.capture(lines, first, last)
   last = last or first
   if not lines or not lines[first] or not lines[last] then return end
@@ -69,7 +75,7 @@ end
 -- Cache each side's file contents for one render. Only source navigation
 -- consults loaded buffers; a Git diff describes disk or committed text.
 function M.reader(base, use_buffers)
-  local root = git.repo_root()
+  local root
   local cache, old_rev = {}, nil
   return function(file, side)
     local key = side .. ":" .. file
@@ -77,14 +83,14 @@ function M.reader(base, use_buffers)
     local lines
     if side == "old" or base then
       if side == "old" and base and not old_rev then
-        local result = vim.fn.systemlist({ "git", "merge-base", base, "HEAD" })
-        if vim.v.shell_error ~= 0 then return end
+        local result = git.run({ "git", "merge-base", base, "HEAD" })
+        if not result then return end
         old_rev = result[1]
       end
       local rev = side == "old" and old_rev or "HEAD"
-      lines = vim.fn.systemlist({ "git", "show", rev .. ":" .. file })
-      if vim.v.shell_error ~= 0 then lines = nil end
+      lines = git.run({ "git", "show", rev .. ":" .. file })
     else
+      root = root or git.repo_root(vim.fn.getcwd())
       local path = root .. "/" .. file
       local buf = use_buffers and vim.fn.bufnr(path) or -1
       if buf >= 0 and vim.api.nvim_buf_is_loaded(buf) then
@@ -121,7 +127,7 @@ function M.resolver(base, use_buffers)
     if use_buffers and side == "old" then return nil, file end
     read = read or M.reader(base, use_buffers)
     local contents = read(file, side)
-    root = root or git.repo_root()
+    root = root or git.repo_root(vim.fn.getcwd())
     if side == "new" and (not contents or (not base and vim.fn.filereadable(root .. "/" .. file) == 0)) then
       local range = item.commit and (item.commit .. "..HEAD") or "HEAD"
       history[range] = history[range]

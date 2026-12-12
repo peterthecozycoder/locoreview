@@ -1,10 +1,4 @@
-local function press(key)
-  local term = vim.api.nvim_replace_termcodes(key, true, false, true)
-  for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
-    if vim.api.nvim_replace_termcodes(map.lhs, true, false, true) == term then return map.callback() end
-  end
-  error("missing mapping " .. key)
-end
+local press = require("tests.helpers").press
 
 describe("review commands", function()
   local path, source
@@ -75,19 +69,7 @@ describe("ReviewAdd in diff_only mode", function()
   local ui = require("locoreview.ui")
   local cwd, root, original_notify, notices
 
-  local function git(...)
-    local output = vim.fn.system({
-      "git",
-      "-c",
-      "user.name=Review",
-      "-c",
-      "user.email=test@example.org",
-      "-c",
-      "commit.gpgsign=false",
-      ...,
-    })
-    assert.are.equal(0, vim.v.shell_error, output)
-  end
+  local git = require("tests.helpers").git
 
   before_each(function()
     original_notify, notices = ui.notify, {}

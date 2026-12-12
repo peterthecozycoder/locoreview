@@ -20,11 +20,12 @@ function M.write(ctx, kind, value)
 end
 
 function M.capture(state)
-  if not state.ctx or not state.contexts then return end
+  local layout = state.layout
+  if not state.ctx or not layout.contexts then return end
   local row, column = unpack(vim.api.nvim_win_get_cursor(state.win))
-  local context, loc = state.contexts[row], state.rows[row]
+  local context, loc = layout.contexts[row], layout.rows[row]
   if not context or not context.file then return end
-  local cards = state.cards[row] or (context.placement and loc.comments)
+  local cards = layout.cards[row] or (context.placement and loc.comments)
   local item = cards and cards[1]
   return {
     row = row,
@@ -38,14 +39,14 @@ function M.capture(state)
   }
 end
 
-function M.restore(state, saved, lines)
+function M.restore(layout, saved, lines)
   if not saved or type(saved.row) ~= "number" or type(saved.file) ~= "string" then return 1 end
   if saved.side and type(saved.line) ~= "number" then return 1 end
   local function exact(row)
     local col = tonumber(saved.column) or 0
     return row, math.max(0, math.min(math.floor(col), #lines[row]))
   end
-  local entry = state.positions[saved.id]
+  local entry = layout.positions[saved.id]
   if
     entry
     and (
@@ -58,10 +59,10 @@ function M.restore(state, saved, lines)
   then
     return exact(entry.row)
   end
-  local next_row = state.file_rows[saved.file] or saved.row
-  for row, context in ipairs(state.contexts) do
+  local next_row = layout.file_rows[saved.file] or saved.row
+  for row, context in ipairs(layout.contexts) do
     if context.file == saved.file then
-      local loc = state.rows[row]
+      local loc = layout.rows[row]
       if
         (loc and loc.side) == saved.side
         and (loc and loc.line) == saved.line
@@ -72,10 +73,10 @@ function M.restore(state, saved, lines)
       if loc and loc.side == saved.side and loc.line <= saved.line then next_row = row end
     end
   end
-  for _, row in ipairs(state.open_rows) do
+  for _, row in ipairs(layout.open_rows) do
     if row >= next_row then return row end
   end
-  return state.open_rows[1] or state.file_rows[saved.file] or 1
+  return layout.open_rows[1] or layout.file_rows[saved.file] or 1
 end
 
 return M

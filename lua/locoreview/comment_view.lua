@@ -1,3 +1,4 @@
+local git = require("locoreview.git")
 -- A focused, read-only comment browser.
 local M = {}
 local replies = require("locoreview.replies")
@@ -30,7 +31,7 @@ function M.open(path, location)
   vim.wo[win].cursorline = true
   local progress = require("locoreview.progress")
   local ctx
-  if not location then ctx = require("locoreview.runs").context(fs.repo_root(), path) end
+  if not location then ctx = require("locoreview.runs").context(git.repo_root(), path) end
   local all = location ~= nil or (progress.read(ctx, "filter") or {}).all == true
   local items
   local rows, starts, visible = {}, {}, {}
@@ -173,7 +174,7 @@ function M.open(path, location)
       ui.notify("removed lines exist only in the base revision; use the diff view")
       return
     end
-    local root = require("locoreview.git").repo_root()
+    local root = git.repo_root(vim.fn.getcwd())
     if not root then return end
     local line, file = require("locoreview.anchor").source_resolver()(item)
     if not line then

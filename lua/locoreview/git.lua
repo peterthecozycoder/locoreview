@@ -1,6 +1,6 @@
 local M = {}
 
-local function run_list(cmd)
+function M.run(cmd)
   local out = vim.fn.systemlist(cmd)
   if vim.v.shell_error ~= 0 then return nil, table.concat(out or {}, "\n") end
   return out
@@ -12,24 +12,20 @@ local function branch_exists(branch)
 end
 
 function M.head()
-  local out = run_list({ "git", "rev-parse", "--verify", "HEAD" })
+  local out = M.run({ "git", "rev-parse", "--verify", "HEAD" })
   return out and out[1]
 end
 
-function M.repo_root()
-  local out = vim.fn.systemlist({ "git", "rev-parse", "--show-toplevel" })
-  if vim.v.shell_error ~= 0 then return vim.fn.getcwd() end
-
-  local root = out[1]
-  if not root or root == "" then return vim.fn.getcwd() end
-
-  return root
+function M.repo_root(fallback)
+  local out = M.run({ "git", "rev-parse", "--show-toplevel" })
+  if out and out[1] and out[1] ~= "" then return out[1] end
+  return fallback
 end
 
 function M.base_branch(cfg)
   if cfg and cfg.base_branch and cfg.base_branch ~= "" then return cfg.base_branch end
 
-  local symbolic, _ = run_list({ "git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD" })
+  local symbolic, _ = M.run({ "git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD" })
   if symbolic and symbolic[1] and symbolic[1] ~= "" then
     local branch = symbolic[1]:gsub("^refs/remotes/", "")
     if branch ~= "" then return branch end
@@ -45,12 +41,12 @@ end
 function M.changed_lines(file, base_branch)
   if not file or file == "" then return {}, "file is required" end
 
-  local root = M.repo_root()
+  local root = M.repo_root(vim.fn.getcwd())
   local rel = file
   if vim.startswith(file, root .. "/") then rel = file:sub(#root + 2) end
 
   local base = base_branch or M.base_branch({})
-  local diff, err = run_list({ "git", "diff", "--unified=0", base .. "...HEAD", "--", rel })
+  local diff, err = M.run({ "git", "-C", root, "diff", "--unified=0", base .. "...HEAD", "--", rel })
   if not diff then return {}, err end
 
   local ranges = {}
