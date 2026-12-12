@@ -15,7 +15,9 @@ local progress = require("locoreview.progress")
 local state = {}
 local ns = vim.api.nvim_create_namespace("locoreview.pr")
 
-function M.is_open() return state.win ~= nil and vim.api.nvim_win_is_valid(state.win) end
+function M.is_open()
+  return state.win ~= nil and vim.api.nvim_win_is_valid(state.win) and vim.api.nvim_win_get_buf(state.win) == state.buf
+end
 
 local function location() return state.layout.rows[vim.api.nvim_win_get_cursor(state.win)[1]] end
 
@@ -614,7 +616,9 @@ end
 
 function M.open_agents(ctx)
   local owner = vim.api.nvim_get_current_win()
-  if owner == state.win and state.ctx and state.ctx.review_file == ctx.review_file then return M.show_runs() end
+  if owner == state.win and M.is_open() and state.ctx and state.ctx.review_file == ctx.review_file then
+    return M.show_runs()
+  end
   return require("locoreview.run_view").open(owner, ctx, nil, nil, true)
 end
 
