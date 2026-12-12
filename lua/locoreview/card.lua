@@ -64,11 +64,17 @@ function M.append(lines, item, width, assignment, compact)
   if item.replies then
     local count = #item.replies
     row("", "Comment")
+    if item.replies[count].locations then
+      body(("Original · %s:%d"):format(item.file, item.line), "Comment")
+      if item.anchor then body(table.concat(item.anchor.selected, "\n"), "Comment") end
+      row("", "Comment")
+    end
     for i, line in ipairs(replies.lines(item.replies[count])) do
       body(line, i == 1 and "DiagnosticInfo" or "Normal")
     end
     local earlier = count > 1 and (" · K Earlier attempts (%d)"):format(count - 1) or ""
     local hint = item.replies[count].outcome and "T Transcript" or "T Open transcript"
+    if item.replies[count].locations then body("gl Fix locations · gA Compare attempts", "DiagnosticInfo") end
     body(hint .. earlier, "Comment")
     local action = item.status == "open" and "f Resolve · H Send back · " or ""
     body(action .. "D Checkout diff · A Run", "DiagnosticInfo")

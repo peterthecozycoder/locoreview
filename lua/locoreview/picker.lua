@@ -67,7 +67,7 @@ end
 
 local function jump_to(item)
   local line, file = require("locoreview.anchor").source_resolver()(item)
-  if item.line_ref == "old" or not line then
+  if not line then
     require("locoreview.comment_view").open(require("locoreview.fs").review_file_path(), {
       file = file,
       line = item.line,

@@ -4,7 +4,7 @@ local M = { snapshot = store.snapshot }
 local uv = vim.uv
 local fs = require("locoreview.fs")
 local diff = require("locoreview.git_diff")
-local sha = vim.fn.sha256
+local sha = store.digest
 local stale = "Review changed. Press R to refresh before marking."
 
 local function git(ctx, ...)

@@ -110,10 +110,11 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     end
     local first = entry.line or item.line
     local location = "L" .. first
-    if item.end_line and item.end_line > item.line then
-      location = location .. "–" .. (first + item.end_line - item.line)
+    local target = entry.target or item
+    if target.end_line and target.end_line > target.line then
+      location = location .. "–" .. (first + target.end_line - target.line)
     end
-    if item.line_ref == "old" then location = location .. " (old)" end
+    if (entry.side or item.line_ref) == "old" then location = location .. " (old)" end
     local checked = item.status == "open" and not (entry.placement or initial[item.id] or pending[item.id])
     if options.selected then checked = options.selected[item.id] end
     table.insert(rows, {

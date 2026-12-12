@@ -43,19 +43,20 @@ function M.open(path, location)
     if not all and item.status ~= "open" then return end
     if location and location.ids then
       local position = location.ids[item.id]
-      if position then return position.file, position.line or item.line end
+      if position then return position.file, position.line or item.line, position.target or item, position.side end
       return
     end
-    if location and item.line_ref ~= location.side then return end
-    local line, file = resolve(item)
-    if not location then return file, line or item.line end
+    local line, file, _, target = resolve(item)
+    if location and target.line_ref ~= location.side then return end
+    if target.line_ref == "old" then line = target.line end
+    if not location then return file, line or item.line, target end
     if
       file == location.file
       and line
       and location.line >= line
-      and location.line <= line + (item.end_line or item.line) - item.line
+      and location.line <= line + (target.end_line or target.line) - target.line
     then
-      return file, line
+      return file, line, target
     end
   end
   local function load()
@@ -72,16 +73,25 @@ function M.open(path, location)
     local lines = {}
     local resolve = require("locoreview.anchor").source_resolver()
     for _, item in ipairs(items) do
-      local file, line = visible_position(item, resolve)
+      local file, line, target, side = visible_position(item, resolve)
       if file then
         table.insert(visible, item)
         local first = #lines + 1
         table.insert(starts, first)
         if current and current.id == item.id then cursor = first end
-        local range = tostring(line) .. (item.end_line and "–" .. (line + item.end_line - item.line) or "")
+        local range = tostring(line)
+          .. (
+            target.end_line and target.end_line > target.line and "–" .. (line + target.end_line - target.line) or ""
+          )
         table.insert(
           lines,
-          string.format("## %s · %s:%s%s", item.id, file, range, item.line_ref == "old" and " (removed)" or "")
+          string.format(
+            "## %s · %s:%s%s",
+            item.id,
+            file,
+            range,
+            (side or target.line_ref) == "old" and " (removed)" or ""
+          )
         )
         table.insert(lines, string.format("%s · %s priority", item.status, item.severity))
         table.insert(lines, "")
@@ -170,13 +180,13 @@ function M.open(path, location)
     end)
   end, "Delete comment")
   on_item("<CR>", function(item)
-    if item.line_ref == "old" then
+    local line, file = require("locoreview.anchor").source_resolver()(item)
+    if not line and item.line_ref == "old" then
       ui.notify("removed lines exist only in the base revision; use the diff view")
       return
     end
     local root = git.repo_root(vim.fn.getcwd())
     if not root then return end
-    local line, file = require("locoreview.anchor").source_resolver()(item)
     if not line then
       ui.notify("Comment needs reattachment in the working tree")
       return

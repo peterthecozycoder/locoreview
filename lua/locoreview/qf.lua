@@ -50,14 +50,14 @@ function M.populate(items, filter, review_path)
   review_path = review_path or fs.review_file_path()
   local resolve = require("locoreview.anchor").source_resolver()
   for _, item in ipairs(matched) do
-    local line, filename = resolve(item)
+    local line, filename, _, target = resolve(item)
     if filename:sub(1, 1) ~= "/" then filename = root .. "/" .. filename end
-    local use_review = item.line_ref == "old" or not line
+    local use_review = not line
     if use_review and review_path then review_lines = review_lines or review_rows(review_path) end
     table.insert(entries, {
       filename = use_review and review_path or filename,
       lnum = use_review and (review_lines and review_lines[item.id] or 1) or line,
-      end_lnum = not use_review and item.end_line and line + item.end_line - item.line or nil,
+      end_lnum = not use_review and target.end_line and line + target.end_line - target.line or nil,
       text = string.format("[%s][%s][%s] %s", item.id, item.severity, item.status, util.truncate(item.issue, 80)),
     })
   end

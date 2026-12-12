@@ -12,6 +12,11 @@ for i = 3, #arg do
   table.insert(command, arg[i])
 end
 
+local fixes = require("locoreview.fixes")
+local ctx = { dir = vim.fs.dirname(vim.fs.dirname(dir)) }
+ctx.registry = ctx.dir .. "/active-runs.json"
+local initial = runs.registry(ctx)
+local captured, before = pcall(fixes.before, runs.record(dir))
 local input = uv.new_pipe(false)
 local child, agent_pid, exit_code, signal
 local windows = vim.fn.has("win32") == 1
@@ -95,8 +100,6 @@ repeat
   end
 until exit_code ~= nil and at_end
 if writer then writer:close() end
-local ctx = { dir = vim.fs.dirname(vim.fs.dirname(dir)) }
-ctx.registry = ctx.dir .. "/active-runs.json"
 run.exit_code, run.signal = exit_code, signal
 local success = exit_code == 0 and signal == 0
 local detail = signal ~= 0 and ("Signal " .. signal) or ("Exit " .. exit_code)
@@ -104,7 +107,14 @@ local detail = signal ~= 0 and ("Signal " .. signal) or ("Exit " .. exit_code)
 -- Only plain commands need the raw tail as their final answer.
 local answer = state.last_message or ""
 if not state.protocol then answer = transcript.read(dir .. "/output.log", nil, 256 * 1024) end
-run.results = require("locoreview.replies").parse(answer, run.comments)
+-- A concurrent run may have edited the same hunk. Keep explicit reports only.
+local final = runs.registry(ctx)
+if captured and (not initial or #initial.runs > 0 or not final or final.last_id ~= run.id) then
+  for _, snapshot in pairs(before) do
+    snapshot.concurrent = true
+  end
+end
+run.results = require("locoreview.replies").parse(answer, run.comments, run.root, captured and before or {})
 if state.protocol and answer ~= "" and not next(run.results) then fs.write(dir .. "/final.txt", answer) end
 if stopped then
   assert(runs.finish(ctx, run, "stopped", "Stopped by reviewer"))

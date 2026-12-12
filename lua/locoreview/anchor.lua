@@ -36,10 +36,7 @@ function M.valid(anchor)
   return #anchor.selected > 0
 end
 
-local function score(lines, first, anchor)
-  for i, text in ipairs(anchor.selected) do
-    if lines[first + i - 1] ~= text then return -1 end
-  end
+local function context_score(lines, first, anchor)
   local count = 0
   for i = 1, #anchor.before do
     if lines[first - i] ~= anchor.before[#anchor.before - i + 1] then break end
@@ -50,6 +47,13 @@ local function score(lines, first, anchor)
     count = count + 1
   end
   return count
+end
+
+local function score(lines, first, anchor)
+  for i, text in ipairs(anchor.selected) do
+    if lines[first + i - 1] ~= text then return -1 end
+  end
+  return context_score(lines, first, anchor)
 end
 
 function M.resolve(item, lines)
@@ -66,6 +70,16 @@ function M.resolve(item, lines)
         best, winner = points, first
       elseif points == best then
         winner = nil
+      end
+    end
+  end
+  if best >= 0 or item.line_ref == "old" or #anchor.before == 0 or #anchor.after == 0 then return winner end
+  -- A same-size rewrite between two intact, unique blocks of context.
+  for first = #anchor.before + 1, #lines - #anchor.after - #anchor.selected + 1 do
+    if lines[first - 1] == anchor.before[#anchor.before] and lines[first + #anchor.selected] == anchor.after[1] then
+      if context_score(lines, first, anchor) == #anchor.before + #anchor.after then
+        if winner then return end
+        winner = first
       end
     end
   end
@@ -130,8 +144,8 @@ function M.resolver(base, use_buffers)
   local history = {}
   return function(item)
     local side, file = item.line_ref or "new", item.file
-    if not item.anchor then return item.line, file end
     if use_buffers and side == "old" then return nil, file end
+    if not item.anchor then return item.line, file end
     read = read or M.reader(base, use_buffers)
     local contents = read(file, side)
     root = root or git.repo_root(vim.fn.getcwd())
@@ -179,6 +193,22 @@ function M.resolver(base, use_buffers)
   end
 end
 
-function M.source_resolver() return M.resolver(nil, true) end
+-- Keep the stored thread intact. The fourth result describes the displayed range.
+function M.review_resolver(base, use_buffers)
+  local resolve = M.resolver(base, use_buffers)
+  local fixes = require("locoreview.fixes")
+  return function(item)
+    local locations = fixes.latest(item)
+    if locations and locations[1] and locations[1].role == "primary" then
+      local target = fixes.target(locations[1])
+      local first, file, lines = resolve(target)
+      if first then return first, file, lines, target end
+    end
+    local first, file, lines = resolve(item)
+    return first, file, lines, item
+  end
+end
+
+function M.source_resolver() return M.review_resolver(nil, true) end
 
 return M

@@ -1,5 +1,14 @@
 -- Build the diff and its navigation index without accessing editor state.
+local replies = require("locoreview.replies")
 local M = {}
+
+function M.unplaced_label(item)
+  local reply = replies.latest(item)
+  if reply and reply.status == "finished" and (reply.outcome == "addressed" or reply.outcome == "already_fixed") then
+    return "Original code changed"
+  end
+  return "Needs reattachment"
+end
 
 local labels = { unreviewed = " · ○ Unreviewed", reviewed = " · ✓ Reviewed", changed = " · ↻ Changed" }
 function M.label(status) return labels[status] or "" end
@@ -90,15 +99,26 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
     )
   end
   for order, item in ipairs(items) do
-    local side = item.line_ref
-    local first, file, contents = resolve(item)
-    local last_row
+    local first, file, contents, target = resolve(item)
+    target = target or item
+    local side = target.line_ref
+    if not first and side == "new" and item.anchor and not incremental and rows_by_side["old:" .. file] then
+      local old = read_legacy(file, "old")
+      local removed =
+        require("locoreview.anchor").resolve({ line = item.line, line_ref = "old", anchor = item.anchor }, old)
+      local row = removed and rows_by_side["old:" .. file][removed]
+      if row and layout.rows[row].side == "old" then
+        first, contents, side = removed, old, "old"
+      end
+    end
+    local first_row, last_row
     if first then
       local rows = rows_by_side[side .. ":" .. file] or {}
-      for line = first, first + (item.end_line or item.line) - item.line do
+      for line = first, first + (target.end_line or target.line) - target.line do
         local row = rows[line]
         if row then
           table.insert(layout.rows[row].comments, item)
+          first_row = first_row or row
           last_row = row
         end
       end
@@ -110,14 +130,14 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
     else
       -- Older reviews only recorded coordinates. Offer the actual saved row
       -- when it exists, including after the last hunk has been committed.
-      if not item.anchor then
+      if not target.anchor then
         contents = read_legacy(file, side)
         if not contents or not contents[first] then first = nil end
       end
-      local excerpt = item.anchor and item.anchor.selected[1]
+      local excerpt = target.anchor and target.anchor.selected[1]
         or (first and contents[first])
         or item.issue:match("[^\n]*")
-      placement = first and "Outside this diff" or "Needs reattachment"
+      placement = first and "Outside this diff" or M.unplaced_label(item)
       if incremental and first and statuses[file] == "reviewed" then placement = "Filtered from this diff" end
       context = { file = file, placement = placement }
       local line = first or item.line
@@ -131,9 +151,18 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
         snapshot = first and (side == "old" or base) and contents or nil,
       })
     end
-    layout.positions[item.id] =
-      { file = file, line = first, row = last_row or #lines, order = order, item = item, placement = placement }
-    if not first or not item.anchor then table.insert(layout.reattachable, item) end
+    layout.positions[item.id] = {
+      file = file,
+      line = first,
+      row = last_row or #lines,
+      first_row = first_row,
+      order = order,
+      item = item,
+      target = target,
+      side = side,
+      placement = placement,
+    }
+    if not first or not target.anchor then table.insert(layout.reattachable, item) end
   end
   local seen = {}
   for _, entry in pairs(layout.positions) do

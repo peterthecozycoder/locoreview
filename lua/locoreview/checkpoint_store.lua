@@ -3,7 +3,10 @@
 local M = {}
 local fs = require("locoreview.fs")
 local uv = vim.uv
-local sha = vim.fn.sha256
+-- Neovim 0.10 rejects blobs in sha256(). Use one encoding for all keys and
+-- snapshot bytes on those builds, preserving existing hashes elsewhere.
+local hashes_blobs = pcall(vim.fn.sha256, "\0")
+function M.digest(bytes) return vim.fn.sha256(hashes_blobs and bytes or vim.base64.encode(bytes)) end
 
 local kinds = { ["100644"] = "file", ["100755"] = "file", ["120000"] = "link", ["000000"] = "deleted" }
 
@@ -51,7 +54,7 @@ end
 
 function M.snapshot(view, record)
   local bytes = fs.read(view.dir .. "/" .. record.snapshot)
-  if bytes and sha(bytes) == record.digest then return bytes end
+  if bytes and M.digest(bytes) == record.digest then return bytes end
   return nil, "Missing or damaged review snapshot for " .. record.path
 end
 
@@ -66,7 +69,7 @@ local function cleanup(view, records)
 end
 
 function M.write_snapshot(view, record, bytes)
-  record.digest = sha(bytes)
+  record.digest = M.digest(bytes)
   record.snapshot = record.digest .. ".snap"
   if not fs.write(view.dir .. "/" .. record.snapshot, bytes, 384) then return nil, "Cannot save review snapshot" end
   return true

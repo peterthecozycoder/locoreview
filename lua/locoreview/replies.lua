@@ -1,10 +1,13 @@
 local M = {}
+local fixes = require("locoreview.fixes")
 
 M.prompt = [[End your final response with one fenced JSON block in this format:
 ```json
-{"results":[{"id":"<assigned ID>","outcome":"<outcome>","summary":"<short summary>","files":[],"checks":[]}]}
+{"results":[{"id":"<assigned ID>","outcome":"<outcome>","summary":"<short summary>","files":[],"checks":[],"locations":[{"file":"relative/path","start_line":1,"end_line":3,"role":"primary"}]}]}
 ```
 Include exactly one entry per assigned ID. Use addressed, already_fixed, needs_clarification, or unable_to_address.
+For each fix give one primary implementation range, then related and test ranges as needed (roles primary, related, test).
+Use final checkout paths relative to the repo and inclusive 1-based lines. Re-read before reporting. Limit each range to 200 lines and each result to 12 locations. Use [] if deleted or uncertain.
 Describe what changed or what blocked you. List only files you changed and checks you ran with their results as strings. Use [] when none. Leave the review file untouched.]]
 
 local labels = {
@@ -44,7 +47,7 @@ end
 
 -- Only the final fence can be a report. Never search backwards for a valid
 -- example when the actual response is malformed.
-function M.parse(text, comments)
+function M.parse(text, comments, root, before)
   local assigned, seen, results = {}, {}, {}
   for _, comment in ipairs(comments) do
     assigned[comment.id] = true
@@ -66,6 +69,7 @@ function M.parse(text, comments)
   if not ok or type(report) ~= "table" or type(report.results) ~= "table" or not vim.islist(report.results) then
     return results
   end
+  local read = root and fixes.checkout(root)
   for _, result in ipairs(report.results) do
     if type(result) == "table" and assigned[result.id] then
       local id = result.id
@@ -74,6 +78,10 @@ function M.parse(text, comments)
       elseif valid(result) then
         results[id] =
           { outcome = result.outcome, summary = result.summary, files = result.files, checks = result.checks }
+        if read then
+          local captured, locations = pcall(fixes.capture, read, results[id], before and before[id], result.locations)
+          if captured then results[id].locations = locations end
+        end
       end
       seen[id] = true
     end
@@ -97,6 +105,7 @@ function M.decode(json)
     and (not r.instructions or type(r.instructions) == "string")
     and short(r.status)
   then
+    if r.locations ~= nil and not fixes.saved(r.locations) then return end
     if r.outcome ~= nil then
       if valid(r) then return r end
     elseif r.summary == nil and r.files == nil and r.checks == nil then
@@ -141,7 +150,23 @@ function M.details(result)
   local function append(text) vim.list_extend(lines, vim.split(text, "\n", { plain = true })) end
   if result and result.outcome then
     append(result.summary)
-    if #result.files > 0 then append("Reported files: " .. table.concat(result.files, ", ")) end
+    local covered, extra = {}, {}
+    for _, loc in ipairs(result.locations or {}) do
+      covered[loc.file] = true
+      append(
+        ("%s %s · %s:%d-%d"):format(
+          loc.inferred and "Inferred" or "Reported",
+          loc.role,
+          loc.file,
+          loc.start_line,
+          loc.end_line
+        )
+      )
+    end
+    for _, file in ipairs(result.files) do
+      if not covered[file] then table.insert(extra, file) end
+    end
+    if #extra > 0 then append("Reported files: " .. table.concat(extra, ", ")) end
     for _, check in ipairs(result.checks) do
       append("Reported check: " .. check)
     end

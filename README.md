@@ -117,6 +117,9 @@ Press `t` to switch between the report and transcript, or `r` for raw output.
 
 ## Verify a fix
 
+In the diff, click **ready** or press `gr` to choose a pending reply. Use
+`]r` and `[r` to cycle through them, including comments that share a line.
+
 1. Press `c` on a report entry to jump to its comment. The card shows the
    latest reply. Press `T` for the transcript or `K` for earlier attempts.
 2. From the runs list or report, press `S` for changes since review or `D` for
@@ -125,6 +128,25 @@ Press `t` to switch between the report and transcript, or `r` for raw output.
    Verify the agent’s reported checks.
 3. Press `f` to resolve the comment, or `H` then `i` to request another pass.
    **Ready for review** leaves the decision to you.
+
+When an agent reports a primary fix, LocoReview saves its code excerpt with
+that attempt in `review.md`. The card follows the fix and keeps your original
+comment and excerpt. Use `D` on the card to visit the fix in the checkout,
+or `gl` to choose a related change or test. Locations outside tracked hunks
+open in source. Press `gA` to compare the latest saved primary excerpt with
+the original or an earlier attempt. Press `q` to return.
+
+Reports may include up to 12 `locations` per result, each with a repo-relative
+`file`, inclusive `start_line` and `end_line` (1-based, up to 200 lines), and
+a `role` of `primary`, `related`, or `test`. LocoReview checks the paths and
+ranges against the checkout. If an agent lists a changed file without a
+primary location, an exact replacement of the reviewed range can appear as
+**Inferred**. This fallback is disabled for overlapping agent runs. Always
+review the code, since other edits can occur during a run.
+
+**Original code changed** means the agent reported a fix and LocoReview can
+no longer locate the original lines or a primary replacement. You can resolve the comment without
+reattaching it. To move it to a replacement line, press `r` on that line.
 
 ![Updated diff with the selected comment’s reply and checks expanded and the second comment collapsed in compact mode](doc/screenshots/reply.png)
 

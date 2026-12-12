@@ -61,12 +61,12 @@ function M.refresh(items)
   local resolve = require("locoreview.anchor").source_resolver()
   local per_file = {}
   for _, item in ipairs(last_items) do
-    if item.line_ref ~= "old" and (item.status == "open" or item.status == "blocked") then
-      local first, file = resolve(item)
+    if item.status == "open" or item.status == "blocked" then
+      local first, file, _, target = resolve(item)
       if first then
         local abs = root .. "/" .. file
         per_file[abs] = per_file[abs] or {}
-        for lnum = first, first + (item.end_line or item.line) - item.line do
+        for lnum = first, first + (target.end_line or target.line) - target.line do
           local existing = per_file[abs][lnum]
           if not existing or (existing.item.status == "open" and item.status == "blocked") then
             per_file[abs][lnum] = { item = item, first = first }
