@@ -79,6 +79,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       end
     end
     append("")
+    context.end_row = #lines
   end
   if #lines == 0 then
     context = {}

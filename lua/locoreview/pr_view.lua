@@ -349,6 +349,24 @@ local function outstanding(direction)
   ui.notify("All files reviewed")
 end
 
+local function collapse_reviewed()
+  if not state.collapse_reviewed then return end
+  vim.api.nvim_win_call(state.win, function()
+    local view = vim.fn.winsaveview()
+    vim.cmd("normal! zE")
+    for _, row in ipairs(state.layout.files) do
+      local ctx = state.layout.contexts[row]
+      if ctx.status == "reviewed" then
+        vim.cmd(("%d,%dfold"):format(row, ctx.end_row))
+        if view.lnum > row and view.lnum <= ctx.end_row then
+          view.lnum, view.col = row, 0
+        end
+      end
+    end
+    vim.fn.winrestview(view)
+  end)
+end
+
 local function update_review(file, undo)
   local root = git.repo_root()
   local ctx_now = runs.context(root, fs.review_file_path(root), state.base)
@@ -385,6 +403,7 @@ local function update_review(file, undo)
     end
   end
   vim.bo[state.buf].modifiable = false
+  collapse_reviewed()
   update_bar()
   return true
 end
@@ -749,6 +768,7 @@ function M.refresh(items, incremental)
     vim.api.nvim_buf_set_extmark(state.buf, ns, entry[1], 0, { line_hl_group = entry[2] })
   end
   vim.api.nvim_win_set_cursor(state.win, { target, column or 0 })
+  collapse_reviewed()
   if state.ctx then
     sync_runs(true)
   else
@@ -772,6 +792,11 @@ function M.open(base, incremental, hints)
     vim.bo[state.buf].bufhidden = "wipe"
     vim.bo[state.buf].swapfile = false
     vim.wo[state.win].wrap = false
+    state.collapse_reviewed = require("locoreview.config").get().collapse_reviewed
+    if state.collapse_reviewed then
+      local win = vim.wo[state.win]
+      win.foldmethod, win.foldtext, win.foldminlines = "manual", "getline(v:foldstart)", 0
+    end
     vim.wo[state.win].number, vim.wo[state.win].relativenumber = false, false
     local group = vim.api.nvim_create_augroup("locoreview_run_status", { clear = true })
     vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_cards })

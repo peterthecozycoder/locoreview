@@ -37,6 +37,12 @@ restores your position. If a comment needs reattachment, press `r` on its new li
 
 Press `m` on a file to mark it reviewed or undo the mark. Press `M` to mark it
 and jump to the next outstanding file. Use `]u` and `[u` to skip reviewed files.
+
+In the full diff, reviewed files fold down to their headers by default.
+Press `m` on a reviewed header to undo the mark and expand the patch.
+Files expand automatically when a refresh detects changes.
+Set `collapse_reviewed = false` in `setup()` to keep reviewed files expanded.
+
 The winbar counts reviewed files in the current diff. Headers and `F` show
 **Unreviewed**, **Reviewed**, or **Changed** after a subsequent edit.
 

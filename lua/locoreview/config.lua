@@ -29,6 +29,7 @@ M.defaults = {
   },
   diff_only = false,
   ignore_whitespace = false,
+  collapse_reviewed = true,
 }
 
 local function deep_merge(base, override)
@@ -66,6 +67,10 @@ function M.normalize(opts)
 
   if type(normalized.ignore_whitespace) ~= "boolean" then
     return nil, string.format("ignore_whitespace must be a boolean, got: %s", type(normalized.ignore_whitespace))
+  end
+
+  if type(normalized.collapse_reviewed) ~= "boolean" then
+    return nil, string.format("collapse_reviewed must be a boolean, got: %s", type(normalized.collapse_reviewed))
   end
 
   if not types.SEVERITY[normalized.default_severity] then

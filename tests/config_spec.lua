@@ -22,6 +22,12 @@ describe("review config", function()
     assert.is_truthy(err:match("ignore_whitespace must be a boolean"))
   end)
 
+  it("collapses reviewed files by default and accepts a boolean override", function()
+    assert.is_true(config.normalize({}).collapse_reviewed)
+    assert.is_false(config.normalize({ collapse_reviewed = false }).collapse_reviewed)
+    assert.is_nil(config.normalize({ collapse_reviewed = "yes" }))
+  end)
+
   it("validates unique agent names and literal command arguments", function()
     assert.is_nil(config.normalize({ agents = "Scout" }))
     assert.is_nil(config.normalize({ agents = { { name = "Scout", command = "review" } } }))
