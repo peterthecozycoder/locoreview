@@ -11,8 +11,13 @@ local function append_block(lines, key, text)
   if value ~= "" then
     for line in (value .. "\n"):gmatch("([^\n]*)\n") do
       -- Escape structural markers so multiline Markdown cannot split an item.
-      if line:match("^\\") or line:match("^%-%-%-%s*$")
-        or line:match("^###?%s+RV%-%d+%s*$") or line:match("^requested_change:%s*$") or line:match("^agent_reply: ") then
+      if
+        line:match("^\\")
+        or line:match("^%-%-%-%s*$")
+        or line:match("^###?%s+RV%-%d+%s*$")
+        or line:match("^requested_change:%s*$")
+        or line:match("^agent_reply: ")
+      then
         line = "\\" .. line
       end
       table.insert(lines, line)
@@ -25,9 +30,7 @@ function M.format(items)
   for _, item in ipairs(items or {}) do
     table.insert(sorted, item)
   end
-  table.sort(sorted, function(a, b)
-    return id_number(a.id) < id_number(b.id)
-  end)
+  table.sort(sorted, function(a, b) return id_number(a.id) < id_number(b.id) end)
 
   -- Keep legacy comments at the top. Revisiting a commit reuses its section.
   local sections, groups = { "" }, { [""] = {} }
@@ -46,9 +49,7 @@ function M.format(items)
     table.insert(lines, "line: " .. tostring(item.line or ""))
     table.insert(lines, "end_line: " .. (item.end_line and tostring(item.end_line) or ""))
     if item.anchor then table.insert(lines, "anchor: " .. vim.json.encode(item.anchor)) end
-    if item.line_ref == "old" then
-      table.insert(lines, "line_ref: old")
-    end
+    if item.line_ref == "old" then table.insert(lines, "line_ref: old") end
     table.insert(lines, "severity: " .. tostring(item.severity or ""))
     table.insert(lines, "status: " .. tostring(item.status or ""))
     table.insert(lines, "author: " .. (item.author or ""))
@@ -73,7 +74,9 @@ function M.format(items)
       table.insert(lines, "## Commit " .. key)
       table.insert(lines, "")
     end
-    for _, item in ipairs(groups[key]) do append_item(item) end
+    for _, item in ipairs(groups[key]) do
+      append_item(item)
+    end
   end
   return table.concat(lines, "\n")
 end

@@ -16,23 +16,15 @@ describe("review picker", function()
 
     _G.vim = {
       ui = {
-        select = function(items, _, cb)
-          cb(items[1])
-        end,
+        select = function(items, _, cb) cb(items[1]) end,
       },
       fn = {
-        fnameescape = function(value)
-          return value
-        end,
+        fnameescape = function(value) return value end,
       },
       api = {
-        nvim_win_set_cursor = function(_, pos)
-          state.cursor = pos
-        end,
+        nvim_win_set_cursor = function(_, pos) state.cursor = pos end,
       },
-      cmd = function(command)
-        table.insert(state.commands, command)
-      end,
+      cmd = function(command) table.insert(state.commands, command) end,
       log = {
         levels = { INFO = 1, ERROR = 2 },
       },
@@ -53,14 +45,10 @@ describe("review picker", function()
       end,
     }
     package.loaded["locoreview.git"] = {
-      repo_root = function()
-        return repo_root
-      end,
+      repo_root = function() return repo_root end,
     }
     package.loaded["locoreview.ui"] = {
-      notify = function(msg)
-        table.insert(state.notifications, msg)
-      end,
+      notify = function(msg) table.insert(state.notifications, msg) end,
     }
     package.loaded["locoreview.util"] = nil
     package.loaded["locoreview.picker"] = nil

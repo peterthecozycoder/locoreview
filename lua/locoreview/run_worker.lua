@@ -8,7 +8,9 @@ local fs = require("locoreview.fs")
 local runs = require("locoreview.runs")
 local transcript = require("locoreview.transcript")
 local command = {}
-for i = 3, #arg do table.insert(command, arg[i]) end
+for i = 3, #arg do
+  table.insert(command, arg[i])
+end
 
 local input = uv.new_pipe(false)
 local child, agent_pid, exit_code, signal
@@ -18,28 +20,33 @@ local ok, err = pcall(function()
   local pid_or_error
   -- A separate POSIX process group lets Stop reach shell tools as well as
   -- the agent, while this worker stays alive to flush logs and finish the run.
-  child, pid_or_error = uv.spawn(arg[2], { args = command, stdio = { input, log, log }, detached = not windows }, function(code, sig)
-    exit_code, signal = code, sig
-    child:close()
-  end)
+  child, pid_or_error = uv.spawn(
+    arg[2],
+    { args = command, stdio = { input, log, log }, detached = not windows },
+    function(code, sig)
+      exit_code, signal = code, sig
+      child:close()
+    end
+  )
   uv.fs_close(log)
   if not child then error("Could not start " .. arg[2] .. ": " .. tostring(pid_or_error), 0) end
   agent_pid = pid_or_error
 end)
 local reply = ok and { pid = uv.os_getpid(), agent_pid = agent_pid, can_stop = true } or { error = tostring(err) }
 assert(fs.write(dir .. "/ready", vim.json.encode(reply)))
-if not ok then input:close(); return end
+if not ok then
+  input:close()
+  return
+end
 
 local function stop_agent()
   if windows then
-    local invoked, result = pcall(function()
-      return vim.system({ "taskkill", "/PID", tostring(agent_pid), "/T", "/F" }):wait(3000)
-    end)
+    local invoked, result = pcall(
+      function() return vim.system({ "taskkill", "/PID", tostring(agent_pid), "/T", "/F" }):wait(3000) end
+    )
     if invoked and result.code == 0 then return true end
   elseif uv.kill(-agent_pid, "sigterm") then
-    local gone = vim.wait(1500, function()
-      return exit_code ~= nil and not uv.kill(-agent_pid, 0)
-    end, 25)
+    local gone = vim.wait(1500, function() return exit_code ~= nil and not uv.kill(-agent_pid, 0) end, 25)
     if not gone then uv.kill(-agent_pid, "sigkill") end
     return true
   end
@@ -96,13 +103,9 @@ local detail = signal ~= 0 and ("Signal " .. signal) or ("Exit " .. exit_code)
 -- Provider tool output and assistant text share the readable transcript.
 -- Only plain commands need the raw tail as their final answer.
 local answer = state.last_message or ""
-if not state.protocol then
-  answer = transcript.read(dir .. "/output.log", nil, 256 * 1024)
-end
+if not state.protocol then answer = transcript.read(dir .. "/output.log", nil, 256 * 1024) end
 run.results = require("locoreview.replies").parse(answer, run.comments)
-if state.protocol and answer ~= "" and not next(run.results) then
-  fs.write(dir .. "/final.txt", answer)
-end
+if state.protocol and answer ~= "" and not next(run.results) then fs.write(dir .. "/final.txt", answer) end
 if stopped then
   assert(runs.finish(ctx, run, "stopped", "Stopped by reviewer"))
 else

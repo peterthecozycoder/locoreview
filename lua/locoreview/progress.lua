@@ -27,9 +27,14 @@ function M.capture(state)
   local cards = state.cards[row] or (context.placement and loc.comments)
   local item = cards and cards[1]
   return {
-    row = row, column = column, file = context.file, side = loc and loc.side, line = loc and loc.line,
+    row = row,
+    column = column,
+    file = context.file,
+    side = loc and loc.side,
+    line = loc and loc.line,
     hash = vim.fn.sha256(vim.api.nvim_buf_get_lines(state.buf, row - 1, row, false)[1]),
-    id = item and item.id, thread = item and item.thread,
+    id = item and item.id,
+    thread = item and item.thread,
   }
 end
 
@@ -41,15 +46,29 @@ function M.restore(state, saved, lines)
     return row, math.max(0, math.min(math.floor(col), #lines[row]))
   end
   local entry = state.positions[saved.id]
-  if entry and (saved.thread and saved.thread == entry.item.thread
-      or not saved.thread and entry.file == saved.file and entry.item.line_ref == saved.side
-        and entry.item.line == saved.line) then return exact(entry.row) end
+  if
+    entry
+    and (
+      saved.thread and saved.thread == entry.item.thread
+      or not saved.thread
+        and entry.file == saved.file
+        and entry.item.line_ref == saved.side
+        and entry.item.line == saved.line
+    )
+  then
+    return exact(entry.row)
+  end
   local next_row = state.file_rows[saved.file] or saved.row
   for row, context in ipairs(state.contexts) do
     if context.file == saved.file then
       local loc = state.rows[row]
-      if (loc and loc.side) == saved.side and (loc and loc.line) == saved.line
-          and vim.fn.sha256(lines[row]) == saved.hash then return exact(row) end
+      if
+        (loc and loc.side) == saved.side
+        and (loc and loc.line) == saved.line
+        and vim.fn.sha256(lines[row]) == saved.hash
+      then
+        return exact(row)
+      end
       if loc and loc.side == saved.side and loc.line <= saved.line then next_row = row end
     end
   end

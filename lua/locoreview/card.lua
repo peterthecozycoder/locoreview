@@ -8,8 +8,14 @@ function M.append(lines, item, width, assignment, compact)
     local reply = replies.latest(item)
     local outcome = reply and (" · " .. replies.label(reply)) or ""
     local summary = reply and reply.summary or item.issue
-    local text = ("  ▸ %s · %s · %s%s%s · %s"):format(item.id, item.status, item.severity,
-      outcome, assignment or "", summary:gsub("%s+", " "))
+    local text = ("  ▸ %s · %s · %s%s%s · %s"):format(
+      item.id,
+      item.status,
+      item.severity,
+      outcome,
+      assignment or "",
+      summary:gsub("%s+", " ")
+    )
     if vim.fn.strdisplaywidth(text) > width then
       local parts, cells = {}, 1
       for _, char in ipairs(vim.fn.split(text, "\\zs")) do
@@ -24,8 +30,11 @@ function M.append(lines, item, width, assignment, compact)
   end
   local inner = math.max(2, math.min(76, width - 6))
   local function row(text, group)
-    table.insert(lines, { { "  │ ", "Comment" }, { text, group },
-      { string.rep(" ", math.max(0, inner - vim.fn.strdisplaywidth(text))) .. " │", "Comment" } })
+    table.insert(lines, {
+      { "  │ ", "Comment" },
+      { text, group },
+      { string.rep(" ", math.max(0, inner - vim.fn.strdisplaywidth(text))) .. " │", "Comment" },
+    })
   end
   local function body(text, group)
     for _, line in ipairs(vim.split(text, "\n", { plain = true })) do

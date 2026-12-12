@@ -58,11 +58,18 @@ local function add(opts)
   local end_line = opts.range > 0 and opts.line2 or nil
   local cfg = config.get()
   if cfg.diff_only then
-    local ranges = git.changed_lines(file, git.base_branch(cfg)) or {}
+    local ranges, err = git.changed_lines(file, git.base_branch(cfg))
+    if err then
+      ui.notify("git diff failed: " .. err, vim.log.levels.ERROR)
+      return
+    end
     for lnum = line, end_line or line do
       local changed = false
       for _, range in ipairs(ranges) do
-        if lnum >= range.start and lnum <= range["end"] then changed = true; break end
+        if lnum >= range.start and lnum <= range["end"] then
+          changed = true
+          break
+        end
       end
       if not changed then
         ui.notify("selection contains unchanged lines from base diff", vim.log.levels.WARN)
@@ -90,9 +97,11 @@ function M.register()
     local path = review_path()
     if path then require("locoreview.comment_view").open(path) end
   end, { desc = "Browse and manage review comments" })
-  vim.api.nvim_create_user_command("ReviewPR", function(opts)
-    require("locoreview.pr_view").open(opts.args ~= "" and opts.args or nil)
-  end, { nargs = "?", desc = "Review a diff" })
+  vim.api.nvim_create_user_command(
+    "ReviewPR",
+    function(opts) require("locoreview.pr_view").open(opts.args ~= "" and opts.args or nil) end,
+    { nargs = "?", desc = "Review a diff" }
+  )
 end
 
 return M

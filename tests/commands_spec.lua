@@ -1,26 +1,25 @@
-describe("review commands", function()
-  local path, source, original_changed
-  local function press(key)
-    local term = vim.api.nvim_replace_termcodes(key, true, false, true)
-    for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
-      if vim.api.nvim_replace_termcodes(map.lhs, true, false, true) == term then return map.callback() end
-    end
-    error("missing mapping " .. key)
+local function press(key)
+  local term = vim.api.nvim_replace_termcodes(key, true, false, true)
+  for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
+    if vim.api.nvim_replace_termcodes(map.lhs, true, false, true) == term then return map.callback() end
   end
+  error("missing mapping " .. key)
+end
+
+describe("review commands", function()
+  local path, source
   before_each(function()
     path = vim.fn.tempname()
     require("locoreview").setup({ review_file = path, keymaps = false })
     vim.cmd("edit README.md")
     source = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_cursor(0, { 5, 0 })
-    original_changed = require("locoreview.git").changed_lines
   end)
   after_each(function()
     vim.cmd("stopinsert")
     for _, win in ipairs(vim.api.nvim_list_wins()) do
       if vim.api.nvim_win_get_config(win).relative ~= "" then vim.api.nvim_win_close(win, true) end
     end
-    require("locoreview.git").changed_lines = original_changed
     vim.fn.delete(path)
   end)
   it("registers only four global review commands", function()
@@ -49,13 +48,6 @@ describe("review commands", function()
     assert.are.equal(2, item.line)
     assert.are.equal(4, item.end_line)
   end)
-  it("rejects a range containing unchanged lines in diff_only mode", function()
-    require("locoreview.config").setup({ review_file = path, diff_only = true })
-    require("locoreview.git").changed_lines = function() return { { start = 2, ["end"] = 3 } } end
-    vim.cmd("2,4ReviewAdd")
-    assert.are.equal(source, vim.api.nvim_get_current_win())
-    assert.is_false(require("locoreview.fs").exists(path))
-  end)
   it("does not create a file when cancelled", function()
     vim.cmd("ReviewAdd")
     press("<C-c>")
@@ -67,10 +59,84 @@ describe("review commands", function()
     assert.is_false(require("locoreview.fs").exists(path))
   end)
   it("leaves unrelated quickfix entries alone when saving", function()
-    vim.fn.setqflist({}, " ", { title = "Build errors", items = { { filename = "README.md", lnum = 1, text = "Build error" } } })
+    vim.fn.setqflist(
+      {},
+      " ",
+      { title = "Build errors", items = { { filename = "README.md", lnum = 1, text = "Build error" } } }
+    )
     vim.cmd("ReviewAdd")
     vim.api.nvim_buf_set_lines(0, 0, 1, false, { "A comment" })
     press("<C-s>")
     assert.are.equal("Build errors", vim.fn.getqflist({ title = 1 }).title)
+  end)
+end)
+
+describe("ReviewAdd in diff_only mode", function()
+  local ui = require("locoreview.ui")
+  local cwd, root, original_notify, notices
+
+  local function git(...)
+    local output = vim.fn.system({
+      "git",
+      "-c",
+      "user.name=Review",
+      "-c",
+      "user.email=test@example.org",
+      "-c",
+      "commit.gpgsign=false",
+      ...,
+    })
+    assert.are.equal(0, vim.v.shell_error, output)
+  end
+
+  before_each(function()
+    original_notify, notices = ui.notify, {}
+    cwd, root = vim.fn.getcwd(), vim.fn.tempname()
+    vim.fn.mkdir(root, "p")
+    vim.api.nvim_set_current_dir(root)
+    git("init", "-q")
+    vim.fn.writefile({ "one", "two", "three" }, "source.txt")
+    git("add", "source.txt")
+    git("commit", "-qm", "base")
+    vim.fn.writefile({ "one", "updated", "three" }, "source.txt")
+    git("commit", "-qam", "change line two")
+    vim.cmd("edit source.txt")
+    ui.notify = function(message, level) table.insert(notices, { message = message, level = level }) end
+  end)
+
+  after_each(function()
+    ui.notify = original_notify
+    vim.api.nvim_set_current_dir(cwd)
+    vim.fn.delete(root, "rf")
+  end)
+
+  it("opens the editor for a changed line", function()
+    assert(require("locoreview").setup({ keymaps = false, diff_only = true, base_branch = "HEAD~1" }))
+    local source = vim.api.nvim_get_current_win()
+    vim.cmd("2ReviewAdd")
+    assert.are_not.equal(source, vim.api.nvim_get_current_win())
+    press("<C-c>")
+  end)
+
+  local function rejected_range(base)
+    assert(require("locoreview").setup({ keymaps = false, diff_only = true, base_branch = base }))
+    local source = vim.api.nvim_get_current_win()
+    vim.cmd("2,3ReviewAdd")
+    assert.are.equal(source, vim.api.nvim_get_current_win())
+    assert.are.equal(0, vim.fn.filereadable("review.md"))
+    assert.are.equal(1, #notices)
+    return notices[1]
+  end
+
+  it("reports the Git error for an invalid base", function()
+    local notice = rejected_range("missing-base")
+    assert.are.equal(vim.log.levels.ERROR, notice.level)
+    assert.matches("missing-base...HEAD", notice.message, 1, true)
+  end)
+
+  it("warns when the range includes an unchanged line", function()
+    local notice = rejected_range("HEAD~1")
+    assert.are.equal(vim.log.levels.WARN, notice.level)
+    assert.matches("unchanged lines", notice.message)
   end)
 end)

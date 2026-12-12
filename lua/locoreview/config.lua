@@ -5,9 +5,15 @@ local types = require("locoreview.types")
 M.defaults = {
   review_file = "review.md",
   agents = {
-    { name = "Codex", command = { "codex", "-a", "never", "exec", "--trust", "--sandbox", "workspace-write", "--json", "-" } },
+    {
+      name = "Codex",
+      command = { "codex", "-a", "never", "exec", "--trust", "--sandbox", "workspace-write", "--json", "-" },
+    },
     { name = "Cursor", command = { "cursor-agent", "-p", "--force", "--trust", "--output-format", "stream-json" } },
-    { name = "Claude", command = { "claude", "-p", "--permission-mode", "acceptEdits", "--verbose", "--output-format", "stream-json" } },
+    {
+      name = "Claude",
+      command = { "claude", "-p", "--permission-mode", "acceptEdits", "--verbose", "--output-format", "stream-json" },
+    },
   },
   base_branch = nil,
   keymaps = true,
@@ -78,8 +84,13 @@ function M.normalize(opts)
   end
   local names = {}
   for _, agent in ipairs(normalized.agents) do
-    if type(agent) ~= "table" or type(agent.name) ~= "string" or util.trim(agent.name) == ""
-        or agent.name:find("%c") or names[util.trim(agent.name)] then
+    if
+      type(agent) ~= "table"
+      or type(agent.name) ~= "string"
+      or util.trim(agent.name) == ""
+      or agent.name:find("%c")
+      or names[util.trim(agent.name)]
+    then
       return nil, "each agent needs a unique, single-line name"
     end
     agent.name = util.trim(agent.name)
@@ -107,8 +118,6 @@ function M.setup(opts)
   return state
 end
 
-function M.get()
-  return state
-end
+function M.get() return state end
 
 return M

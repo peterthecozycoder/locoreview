@@ -39,6 +39,20 @@ describe("review parser", function()
     assert.same({ "open", "fixed", "blocked", "wontfix" }, statuses)
   end)
 
+  it("reports the line and expected heading for unexpected top-level content", function()
+    for _, case in ipairs({
+      { "### RV-0001", "line 2", "## RV-" },
+      { "## Commit abc123\n## RV-0001", "line 3", "### RV-" },
+      { "## RV-oops", "line 2", "## RV-" },
+      { "Reviewer notes", "line 2", "## RV-" },
+    }) do
+      local items, err = parser.parse("# Review Comments\n" .. case[1])
+      assert.is_nil(items)
+      assert.matches(case[2], err, 1, true)
+      assert.matches(case[3], err, 1, true)
+    end
+  end)
+
   it("returns error on duplicate IDs", function()
     local content = table.concat({
       "# Review Comments",

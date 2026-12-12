@@ -14,18 +14,12 @@ local ns = nil
 local enabled = true
 local last_items = {}
 
-local function sign_for_status(status)
-  return STATUS_SIGN[status] or STATUS_SIGN.open
-end
+local function sign_for_status(status) return STATUS_SIGN[status] or STATUS_SIGN.open end
 
-local function can_use_signs()
-  return vim and vim.fn and vim.api
-end
+local function can_use_signs() return vim and vim.fn and vim.api end
 
 function M.setup()
-  if not can_use_signs() then
-    return
-  end
+  if not can_use_signs() then return end
 
   ns = vim.api.nvim_create_namespace("locoreview.nvim")
   local cfg = config.get()
@@ -42,9 +36,7 @@ function M.setup()
 end
 
 function M.clear()
-  if not can_use_signs() then
-    return
-  end
+  if not can_use_signs() then return end
 
   vim.fn.sign_unplace(GROUP)
   if ns then
@@ -55,15 +47,11 @@ function M.clear()
 end
 
 function M.refresh(items)
-  if not can_use_signs() then
-    return
-  end
+  if not can_use_signs() then return end
 
   last_items = items or last_items
   M.clear()
-  if not enabled then
-    return
-  end
+  if not enabled then return end
 
   local cfg = config.get()
   local root = git.repo_root()

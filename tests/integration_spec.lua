@@ -2,7 +2,12 @@ describe("comment workflow", function()
   local path, source
   local function press(key)
     for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
-      if vim.api.nvim_replace_termcodes(map.lhs, true, false, true) == vim.api.nvim_replace_termcodes(key, true, false, true) then return map.callback() end
+      if
+        vim.api.nvim_replace_termcodes(map.lhs, true, false, true)
+        == vim.api.nvim_replace_termcodes(key, true, false, true)
+      then
+        return map.callback()
+      end
     end
     error("save mapping not found")
   end
@@ -35,10 +40,16 @@ describe("comment workflow", function()
       if vim.api.nvim_win_get_config(win).relative ~= "" then popup = win end
     end
     assert.is_truthy(popup)
-    assert.matches("First comment", table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(popup), 0, -1, false), "\n"))
+    assert.matches(
+      "First comment",
+      table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(popup), 0, -1, false), "\n")
+    )
     press("e")
     -- A second comment arrives while the editor is open.
-    local latest = store.insert(store.load(path), { file = "README.md", line = 8, severity = "low", status = "open", issue = "Concurrent comment" })
+    local latest = store.insert(
+      store.load(path),
+      { file = "README.md", line = 8, severity = "low", status = "open", issue = "Concurrent comment" }
+    )
     assert.is_true(store.save(path, latest))
     vim.api.nvim_buf_set_lines(0, 0, 1, false, { "Edited comment" })
     press("<C-s>")

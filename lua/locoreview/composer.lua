@@ -23,12 +23,17 @@ function M.open(item, on_submit)
     return string.format(" %s:%s · %s priority%s ", item.file, item.line, severity, status and " · " .. status or "")
   end
   local win = vim.api.nvim_open_win(buf, true, {
-    relative = "editor", style = "minimal", border = "rounded",
-    width = width, height = height,
+    relative = "editor",
+    style = "minimal",
+    border = "rounded",
+    width = width,
+    height = height,
     row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
     col = math.max(0, math.floor((vim.o.columns - width) / 2)),
-    title = title(), title_pos = "center",
-    footer = " Ctrl-S save · Ctrl-G priority" .. (status and " · Ctrl-T status" or "") .. " · Ctrl-C cancel ", footer_pos = "center",
+    title = title(),
+    title_pos = "center",
+    footer = " Ctrl-S save · Ctrl-G priority" .. (status and " · Ctrl-T status" or "") .. " · Ctrl-C cancel ",
+    footer_pos = "center",
   })
   vim.wo[win].wrap = true
   vim.wo[win].linebreak = true

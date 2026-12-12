@@ -13,9 +13,7 @@ local access = {
 
 local function describe(agent)
   for _, preset in ipairs(config.defaults.agents) do
-    if vim.deep_equal(agent.command, preset.command) then
-      return agent.name .. " · " .. access[preset.name]
-    end
+    if vim.deep_equal(agent.command, preset.command) then return agent.name .. " · " .. access[preset.name] end
   end
   local words = {}
   for _, arg in ipairs(agent.command) do
@@ -58,11 +56,18 @@ local function command_args(command)
       word = (word or "") .. following
       i = i + 1
     elseif quote then
-      if char == quote then quote = nil else word = word .. char end
+      if char == quote then
+        quote = nil
+      else
+        word = word .. char
+      end
     elseif char == '"' or char == "'" then
       word, quote = word or "", char
     elseif char:match("%s") then
-      if word then table.insert(argv, word); word = nil end
+      if word then
+        table.insert(argv, word)
+        word = nil
+      end
     else
       word = (word or "") .. char
     end
@@ -112,7 +117,9 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     local checked = item.status == "open" and not (entry.placement or initial[item.id] or pending[item.id])
     if options.selected then checked = options.selected[item.id] end
     table.insert(rows, {
-      id = item.id, item = item, placement = entry.placement,
+      id = item.id,
+      item = item,
+      placement = entry.placement,
       checked = checked,
       text = string.format("%s  %s  %-7s", item.id, location, item.status),
       issue = item.issue:match("[^\n]*"),
@@ -135,18 +142,32 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     local footer = launch_hint .. " "
     for _, hint in ipairs({
       " · j/k move · Space toggle · a all/none · Ctrl-C cancel",
-      " · Space toggle · a all/none", " · Space toggle", "",
+      " · Space toggle · a all/none",
+      " · Space toggle",
+      "",
     }) do
       local candidate = launch_hint .. " · Ctrl-S Copy" .. hint .. " "
-      if vim.fn.strdisplaywidth(candidate) <= width then footer = candidate; break end
+      if vim.fn.strdisplaywidth(candidate) <= width then
+        footer = candidate
+        break
+      end
     end
     local list = {
-      relative = "win", win = owner, style = "minimal", border = "rounded",
-      row = top, col = math.max(0, math.floor((available_width - width - 2) / 2)),
-      height = height, width = width, footer = footer, footer_pos = "left",
+      relative = "win",
+      win = owner,
+      style = "minimal",
+      border = "rounded",
+      row = top,
+      col = math.max(0, math.floor((available_width - width - 2) / 2)),
+      height = height,
+      width = width,
+      footer = footer,
+      footer_pos = "left",
     }
     local preview = vim.tbl_extend("force", list, {
-      row = top + height + 2, height = preview_height, title = " Prompt preview ",
+      row = top + height + 2,
+      height = preview_height,
+      title = " Prompt preview ",
       footer = width >= 48 and " i Instructions · Tab switch · j/k scroll preview " or " i Instructions · Tab ",
     })
     return list, preview
@@ -184,7 +205,10 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false
-    api.nvim_win_set_config(win, { title = string.format(" %s · %d of %d selected ", options.title or "Agent handoff", #ids, #entries) })
+    api.nvim_win_set_config(
+      win,
+      { title = string.format(" %s · %d of %d selected ", options.title or "Agent handoff", #ids, #entries) }
+    )
     api.nvim_win_set_cursor(win, cursor)
     local next_prompt = #ids > 0 and runs.handoff(ids, review_path, ctx, active, nil, prompt_options) or ""
     if next_prompt ~= prompt then
@@ -229,7 +253,10 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
   vim.keymap.set("n", "k", function() move(-1) end, opts)
   vim.keymap.set("n", "<Space>", function()
     local row = rows[api.nvim_win_get_cursor(win)[1]]
-    if row.id then row.checked = not row.checked; render() end
+    if row.id then
+      row.checked = not row.checked
+      render()
+    end
   end, opts)
   vim.keymap.set("n", "a", function()
     local select_all = #ids < #entries
@@ -268,9 +295,9 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
         local argv, err = command_args(command)
         if not argv then return ui.notify(err, vim.log.levels.WARN) end
         local agent = { name = vim.fs.basename(argv[1]), command = argv }
-        local options, invalid = config.normalize({ agents = { agent } })
-        if not options then return ui.notify(invalid, vim.log.levels.WARN) end
-        launch(options.agents[1])
+        local normalized, invalid = config.normalize({ agents = { agent } })
+        if not normalized then return ui.notify(invalid, vim.log.levels.WARN) end
+        launch(normalized.agents[1])
       end)
     end
     if #agents == 0 then
@@ -280,61 +307,88 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     else
       local custom = { name = "Custom command…" }
       local choices = vim.list_extend(vim.list_slice(agents), { custom })
-      vim.ui.select(choices, { prompt = "Run handoff with", format_item = function(agent)
-        return agent == custom and "Custom command… · Access unknown" or describe(agent)
-      end }, function(agent)
-        if agent == custom then custom_command() else launch(agent) end
+      vim.ui.select(choices, {
+        prompt = "Run handoff with",
+        format_item = function(agent)
+          return agent == custom and "Custom command… · Access unknown" or describe(agent)
+        end,
+      }, function(agent)
+        if agent == custom then
+          custom_command()
+        else
+          launch(agent)
+        end
       end)
     end
   end
   for _, pane in ipairs({ buf, preview_buf }) do
     local maps = { buffer = pane, silent = true, nowait = true }
     vim.keymap.set("n", "i", function()
-      vim.ui.input({ prompt = "Instructions for selected comments: ", default = prompt_options.instructions or "" }, function(value)
-        if value == nil or closing or not api.nvim_win_is_valid(win) then return end
-        prompt_options.instructions = vim.trim(value) ~= "" and value or nil
-        render()
-      end)
+      vim.ui.input(
+        { prompt = "Instructions for selected comments: ", default = prompt_options.instructions or "" },
+        function(value)
+          if value == nil or closing or not api.nvim_win_is_valid(win) then return end
+          prompt_options.instructions = vim.trim(value) ~= "" and value or nil
+          render()
+        end
+      )
     end, maps)
     vim.keymap.set("n", "<C-r>", submit, maps)
     vim.keymap.set("n", "<C-s>", copy, maps)
-    vim.keymap.set("n", "<Tab>", function()
-      api.nvim_set_current_win(api.nvim_get_current_win() == win and preview_win or win)
-    end, maps)
-    for _, key in ipairs({ "<C-c>", "<Esc>", "q" }) do vim.keymap.set("n", key, close, maps) end
+    vim.keymap.set(
+      "n",
+      "<Tab>",
+      function() api.nvim_set_current_win(api.nvim_get_current_win() == win and preview_win or win) end,
+      maps
+    )
+    for _, key in ipairs({ "<C-c>", "<Esc>", "q" }) do
+      vim.keymap.set("n", key, close, maps)
+    end
   end
   for _, key in ipairs({ "j", "k" }) do
     vim.keymap.set("n", key, "g" .. key, { buffer = preview_buf, silent = true })
   end
 
   local group = api.nvim_create_augroup("locoreview_handoff_" .. win, {})
-  api.nvim_create_autocmd({ "WinResized", "VimResized" }, { group = group, callback = function()
-    if closing or not api.nvim_win_is_valid(owner) then return end
-    if not api.nvim_win_is_valid(win) or not api.nvim_win_is_valid(preview_win) then return end
-    local list, preview = layout()
-    api.nvim_win_set_config(win, list)
-    api.nvim_win_set_config(preview_win, preview)
-  end })
+  api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+    group = group,
+    callback = function()
+      if closing or not api.nvim_win_is_valid(owner) then return end
+      if not api.nvim_win_is_valid(win) or not api.nvim_win_is_valid(preview_win) then return end
+      local list, preview = layout()
+      api.nvim_win_set_config(win, list)
+      api.nvim_win_set_config(preview_win, preview)
+    end,
+  })
   api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(owner), callback = close })
-  api.nvim_create_autocmd("WinClosed", { group = group, pattern = { tostring(win), tostring(preview_win) }, callback = function()
-    if not closing then vim.schedule(close) end
-  end })
-  api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, once = true, callback = function()
-    api.nvim_del_augroup_by_id(group)
-  end })
+  api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    pattern = { tostring(win), tostring(preview_win) },
+    callback = function()
+      if not closing then vim.schedule(close) end
+    end,
+  })
+  api.nvim_create_autocmd(
+    "BufWipeout",
+    { group = group, buffer = buf, once = true, callback = function() api.nvim_del_augroup_by_id(group) end }
+  )
   render()
   if options.selected then
     for i, row in ipairs(rows) do
-      if row.checked then first_comment = i; break end
+      if row.checked then
+        first_comment = i
+        break
+      end
     end
   end
   api.nvim_win_set_cursor(win, { first_comment, 0 })
-  return win, function(current)
-    if not closing and api.nvim_win_is_valid(win) and api.nvim_win_is_valid(preview_win) then
-      active, pending = current, pending_reviews(ctx, entries)
-      render()
+  return win,
+    function(current)
+      if not closing and api.nvim_win_is_valid(win) and api.nvim_win_is_valid(preview_win) then
+        active, pending = current, pending_reviews(ctx, entries)
+        render()
+      end
     end
-  end
 end
 
 return M

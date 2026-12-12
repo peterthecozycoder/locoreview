@@ -11,14 +11,23 @@ describe("PR review", function()
     path = vim.fn.tempname()
     require("locoreview.config").setup({ review_file = path })
     original_parse = require("locoreview.git_diff").parse
-    files = {{
-      file = "new.lua", old_file = "old.lua", status = "renamed",
-      stats = { added = 1, removed = 1 },
-      hunks = {{ header = "@@ -2 +2 @@", lines = {
-        { type = "remove", text = "-old", old_line = 2 },
-        { type = "add", text = "+new", new_line = 2 },
-      } }},
-    }}
+    files = {
+      {
+        file = "new.lua",
+        old_file = "old.lua",
+        status = "renamed",
+        stats = { added = 1, removed = 1 },
+        hunks = {
+          {
+            header = "@@ -2 +2 @@",
+            lines = {
+              { type = "remove", text = "-old", old_line = 2 },
+              { type = "add", text = "+new", new_line = 2 },
+            },
+          },
+        },
+      },
+    }
     require("locoreview.git_diff").parse = function() return files end
     pr = require("locoreview.pr_view")
     pr.open(false)
@@ -50,7 +59,15 @@ describe("PR review", function()
     assert.is_table(cfg.border)
     local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
     local text = table.concat(lines, "\n")
-    for _, action in ipairs({ "Add comment", "Manage comments", "Agent handoff", "Reattach", "Open source", "Next hunk", "Close review" }) do
+    for _, action in ipairs({
+      "Add comment",
+      "Manage comments",
+      "Agent handoff",
+      "Reattach",
+      "Open source",
+      "Next hunk",
+      "Close review",
+    }) do
       assert.matches(action, text, 1, true)
     end
     assert.is_true(cfg.height >= #lines)
@@ -78,9 +95,15 @@ describe("PR review", function()
     local store = require("locoreview.store")
     local items = {}
     for _, overrides in ipairs(fields) do
-      items = assert(store.insert(items, vim.tbl_extend("force", {
-        file = "new.lua", line = 2, severity = "medium", status = "open",
-      }, overrides)))
+      items = assert(store.insert(
+        items,
+        vim.tbl_extend("force", {
+          file = "new.lua",
+          line = 2,
+          severity = "medium",
+          status = "open",
+        }, overrides)
+      ))
     end
     assert.is_true(store.save(path, items))
     pr.refresh()
@@ -111,7 +134,8 @@ describe("PR review", function()
   end)
   it("wraps by open card row, including displaced comments, and preserves hunk keys", function()
     save_comments({
-      { issue = "First" }, { issue = "Same line" },
+      { issue = "First" },
+      { issue = "Same line" },
       { file = "old.lua", line_ref = "old", issue = "Closed", status = "fixed" },
       { file = "absent.lua", issue = "Displaced" },
     })
@@ -132,11 +156,11 @@ describe("PR review", function()
     local bar = vim.api.nvim_eval_statusline(vim.wo.winbar, { use_winbar = true }).str
     assert.matches("100%ok.lua", bar, 1, true)
     assert.matches("main...HEAD", bar, 1, true)
-    local marks = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("locoreview.pr"),
-      0, -1, { details = true })
+    local marks =
+      vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("locoreview.pr"), 0, -1, { details = true })
     local numbers = {}
     for _, mark in ipairs(marks) do
-      if mark[4].virt_text then numbers[mark[2]+1] = mark[4].virt_text[1][1] end
+      if mark[4].virt_text then numbers[mark[2] + 1] = mark[4].virt_text[1][1] end
     end
     assert.are.equal("2   │ ", numbers[3])
     assert.are.equal("  2 │ ", numbers[4])
@@ -145,8 +169,10 @@ describe("PR review", function()
     clipboard_file = vim.fn.tempname()
     local copy, paste = { "tee", clipboard_file }, { "cat", clipboard_file }
     vim.g.clipboard = {
-      name = "test clipboard", cache_enabled = 0,
-      copy = { ["+"] = copy, ["*"] = copy }, paste = { ["+"] = paste, ["*"] = paste },
+      name = "test clipboard",
+      cache_enabled = 0,
+      copy = { ["+"] = copy, ["*"] = copy },
+      paste = { ["+"] = paste, ["*"] = paste },
     }
     vim.cmd("unlet! g:loaded_clipboard_provider")
     vim.cmd("runtime autoload/provider/clipboard.vim")
@@ -297,10 +323,28 @@ describe("PR review", function()
     vim.fn.maparg("<C-s>", "n", false, true).callback()
     assert.are.equal("Revised", require("locoreview.store").load(path)[1].issue)
   end)
+  it("preserves a newer edit while a diff draft is open", function()
+    local store = require("locoreview.store")
+    save_comments({ { issue = "Original" } })
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    press("e")
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, { "My draft" })
+    assert(store.mutate(path, "RV-0001", store.update, { issue = "Newer edit" }))
+    vim.fn.maparg("<C-s>", "n", false, true).callback()
+    local draft = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]
+    if vim.bo.filetype == "markdown" then vim.fn.maparg("<C-c>", "n", false, true).callback() end
+    assert.are.equal("Newer edit", store.load(path)[1].issue)
+    assert.are.equal("My draft", draft)
+  end)
   it("manages removed-line comments directly from the diff", function()
     local store = require("locoreview.store")
     local items = store.insert({}, {
-      file = "old.lua", line = 2, line_ref = "old", severity = "medium", status = "open", issue = "Check removal",
+      file = "old.lua",
+      line = 2,
+      line_ref = "old",
+      severity = "medium",
+      status = "open",
+      issue = "Check removal",
     })
     assert.is_true(store.save(path, items))
     pr.refresh()
@@ -317,7 +361,11 @@ describe("PR review", function()
   it("opens source from comments without replacing the diff buffer", function()
     local store = require("locoreview.store")
     local items = store.insert({}, {
-      file = "README.md", line = 2, severity = "medium", status = "open", issue = "Check source",
+      file = "README.md",
+      line = 2,
+      severity = "medium",
+      status = "open",
+      issue = "Check source",
     })
     assert.is_true(store.save(path, items))
     local diff_win = vim.api.nvim_get_current_win()

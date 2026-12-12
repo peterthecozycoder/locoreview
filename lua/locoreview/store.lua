@@ -8,14 +8,10 @@ local util = require("locoreview.util")
 
 function M.load(path)
   local target = path or fs.review_file_path()
-  if not target then
-    return nil, "unable to resolve review file path"
-  end
+  if not target then return nil, "unable to resolve review file path" end
 
   local content = fs.read(target)
-  if content == nil then
-    return nil, "unable to read review file"
-  end
+  if content == nil then return nil, "unable to read review file" end
 
   local items, err = parser.parse(content)
   if not items then return nil, err end
@@ -25,23 +21,17 @@ end
 
 function M.save(path, items)
   local target = path or fs.review_file_path()
-  if not target then
-    return nil, "unable to resolve review file path"
-  end
+  if not target then return nil, "unable to resolve review file path" end
 
   -- Never overwrite unsaved manual edits to the review file.
   if type(vim) == "table" and vim.fn and vim.fn.bufnr then
     local buf = vim.fn.bufnr(target)
-    if buf >= 0 and vim.bo[buf].modified then
-      return nil, "save or discard changes to the review buffer first"
-    end
+    if buf >= 0 and vim.bo[buf].modified then return nil, "save or discard changes to the review buffer first" end
   end
 
   local content = formatter.format(items or {})
   local ok = fs.write(target, content)
-  if not ok then
-    return nil, "failed to write review file"
-  end
+  if not ok then return nil, "failed to write review file" end
   if type(vim) == "table" and vim.fn and vim.fn.bufnr then
     local buf = vim.fn.bufnr(target)
     if buf >= 0 and vim.api.nvim_buf_is_loaded(buf) then
@@ -57,11 +47,15 @@ function M.next_id(items)
   for _, item in ipairs(items or {}) do
     local n = tostring(item.id or ""):match("^RV%-(%d+)$")
     local parsed = tonumber(n)
-    if parsed and parsed > max_id then
-      max_id = parsed
-    end
+    if parsed and parsed > max_id then max_id = parsed end
   end
   return string.format("RV-%04d", max_id + 1)
+end
+
+-- Display IDs can be reused after deletion. Agent replies and UI actions
+-- share a stable thread identity from the moment a comment is created.
+local function new_thread()
+  return (vim.uv.random(16):gsub(".", function(byte) return string.format("%02x", byte:byte()) end))
 end
 
 function M.insert(items, fields)
@@ -69,12 +63,11 @@ function M.insert(items, fields)
   local ts = util.now_utc()
   local item_data = util.deepcopy(fields or {})
   item_data.id = M.next_id(next)
+  item_data.thread = new_thread()
   item_data.created_at = item_data.created_at or ts
   item_data.updated_at = ts
   local new_item, err = types.new_item(item_data)
-  if not new_item then
-    return nil, err
-  end
+  if not new_item then return nil, err end
   table.insert(next, new_item)
   return next, new_item
 end
@@ -85,13 +78,11 @@ function M.update(items, id, fields)
     if item.id == id then
       if item.status ~= "open" and fields and fields.status == "open" then item.assigned_to = nil end
       for key, value in pairs(fields or {}) do
-        item[key] = value
+        if key ~= "thread" then item[key] = value end
       end
       item.updated_at = util.now_utc()
       local validated, err = types.new_item(item)
-      if not validated then
-        return nil, err
-      end
+      if not validated then return nil, err end
       validated.id = id
       for key, value in pairs(validated) do
         item[key] = value
@@ -116,14 +107,10 @@ end
 function M.delete_by_statuses(items, statuses)
   local status_set = {}
   for _, status in ipairs(statuses or {}) do
-    if type(status) == "string" and status ~= "" then
-      status_set[status] = true
-    end
+    if type(status) == "string" and status ~= "" then status_set[status] = true end
   end
 
-  if next(status_set) == nil then
-    return util.deepcopy(items or {}), 0
-  end
+  if next(status_set) == nil then return util.deepcopy(items or {}), 0 end
 
   local next_items = {}
   local removed = 0
@@ -176,20 +163,28 @@ function M.add(path, fields)
   return transact(path, true, function(items) return M.insert(items, fields) end)
 end
 
-function M.mutate(path, id, operation, value)
-  return transact(path, false, function(items) return operation(items, id, value) end)
+-- UI callers pass the displayed snapshot. An ID alone targets the current
+-- record and is only appropriate for immediate, unconditional operations.
+function M.mutate(path, target, operation, value)
+  return transact(path, false, function(items)
+    if type(target) == "string" then return operation(items, target, value) end
+    for _, item in ipairs(items) do
+      if item.id == target.id and vim.deep_equal(item, target) then
+        -- Older files have no thread until the first successful mutation.
+        if not item.thread then item.thread = new_thread() end
+        return operation(items, item.id, value)
+      end
+    end
+    return nil, target.id .. " changed or was deleted. Refresh the review before trying again."
+  end)
 end
 
 function M.find_by_location(items, file, line)
   local lnum = tonumber(line) or 0
   for _, item in ipairs(items or {}) do
     if item.status == "open" and item.file == file then
-      if item.end_line and lnum >= item.line and lnum <= item.end_line then
-        return item
-      end
-      if item.line == lnum then
-        return item
-      end
+      if item.end_line and lnum >= item.line and lnum <= item.end_line then return item end
+      if item.line == lnum then return item end
     end
   end
   return nil

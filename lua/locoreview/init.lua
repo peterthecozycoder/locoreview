@@ -7,9 +7,7 @@ local M = {}
 
 function M.setup(opts)
   local merged, err = config.setup(opts or {})
-  if not merged then
-    return nil, err
-  end
+  if not merged then return nil, err end
 
   commands.register()
   signs.setup()

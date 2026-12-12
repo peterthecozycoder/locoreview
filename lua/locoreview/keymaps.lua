@@ -8,8 +8,11 @@ local defaults = {
   pr = "<leader>rP",
 }
 local commands = {
-  add = "ReviewAdd", add_range = "ReviewAdd", show = "ReviewShow",
-  list = "ReviewList", pr = "ReviewPR",
+  add = "ReviewAdd",
+  add_range = "ReviewAdd",
+  show = "ReviewShow",
+  list = "ReviewList",
+  pr = "ReviewPR",
 }
 
 function M.setup(cfg)
@@ -21,7 +24,8 @@ function M.setup(cfg)
     if type(lhs) == "string" and lhs ~= "" then
       local visual = key == "add_range"
       vim.keymap.set(visual and "x" or "n", lhs, (visual and ":" or "<cmd>") .. command .. "<CR>", {
-        silent = true, desc = command,
+        silent = true,
+        desc = command,
       })
     end
   end

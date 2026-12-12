@@ -8,8 +8,16 @@ describe("content-aware review comments", function()
   local block = { "begin", "prepare", "lookup", "return cached", "finish", "cleanup", "end" }
 
   local function git(...)
-    local output = vim.fn.system({ "git", "-c", "user.name=Review", "-c", "user.email=test@example.org",
-      "-c", "commit.gpgsign=false", ... })
+    local output = vim.fn.system({
+      "git",
+      "-c",
+      "user.name=Review",
+      "-c",
+      "user.email=test@example.org",
+      "-c",
+      "commit.gpgsign=false",
+      ...,
+    })
     assert.are.equal(0, vim.v.shell_error, output)
   end
 
@@ -186,7 +194,9 @@ describe("content-aware review comments", function()
     require("locoreview.commands").refresh(items)
     local signs = vim.fn.sign_getplaced(source, { group = "locoreview.nvim" })[1].signs
     local placed = {}
-    for _, sign in ipairs(signs) do placed[sign.lnum] = true end
+    for _, sign in ipairs(signs) do
+      placed[sign.lnum] = true
+    end
     assert.are.same({ [4] = true, [5] = true }, placed)
     api.nvim_win_set_cursor(0, { 5, 0 })
     vim.cmd("ReviewShow")
@@ -232,8 +242,9 @@ describe("content-aware review comments", function()
 
   it("continues a legacy review with no remaining diff hunks", function()
     local store = require("locoreview.store")
-    local items = assert(store.insert({}, { file = "example.txt", line = 1, severity = "low",
-      status = "open", issue = "Old comment" }))
+    local items = assert(
+      store.insert({}, { file = "example.txt", line = 1, severity = "low", status = "open", issue = "Old comment" })
+    )
     assert(store.save("review.md", items))
     git("add", "review.md")
     git("commit", "-qm", "save original review")

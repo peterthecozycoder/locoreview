@@ -10,9 +10,7 @@ describe("review quickfix", function()
   before_each(function()
     _G.vim = {
       fn = {
-        setqflist = function(_, _, payload)
-          captured = payload
-        end,
+        setqflist = function(_, _, payload) captured = payload end,
       },
       api = {},
       log = { levels = { ERROR = 1 } },
@@ -22,14 +20,10 @@ describe("review quickfix", function()
     setmetatable(_G.vim.fn, { __index = real_vim.fn })
 
     package.loaded["locoreview.ui"] = {
-      notify = function(msg)
-        table.insert(notifications, msg)
-      end,
+      notify = function(msg) table.insert(notifications, msg) end,
     }
     package.loaded["locoreview.git"] = {
-      repo_root = function()
-        return repo_root
-      end,
+      repo_root = function() return repo_root end,
     }
     package.loaded["locoreview.qf"] = nil
     qf = require("locoreview.qf")
@@ -41,9 +35,7 @@ describe("review quickfix", function()
     repo_root = "/repo"
   end)
 
-  after_each(function()
-    _G.vim = real_vim
-  end)
+  after_each(function() _G.vim = real_vim end)
 
   it("populates open items by default with formatted text", function()
     local entries = qf.populate({
@@ -93,9 +85,7 @@ describe("review quickfix", function()
         status = "fixed",
         issue = "b",
       },
-    }, function()
-      return true
-    end)
+    }, function() return true end)
 
     assert.are.equal(2, #entries)
     assert.are.equal(2, #captured.items)

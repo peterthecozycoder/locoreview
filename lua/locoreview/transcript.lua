@@ -5,14 +5,10 @@ local function object(v) return type(v) == "table" and v or {} end
 local function text(v) return type(v) == "string" and v or nil end
 
 local function append(lines, value)
-  if type(value) == "string" and value ~= "" then
-    table.insert(lines, (value:gsub("\n$", "")))
-  end
+  if type(value) == "string" and value ~= "" then table.insert(lines, (value:gsub("\n$", ""))) end
 end
 
-local function message(value)
-  return text(value) or text(object(value).message)
-end
+local function message(value) return text(value) or text(object(value).message) end
 
 local function changes(lines, result, args)
   local patch = text(result.diffString) or text(result.diff) or text(result.patch) or text(args.patch)
@@ -22,7 +18,9 @@ local function changes(lines, result, args)
     for _, h in ipairs(hunks) do
       if type(h) == "table" and type(h.lines) == "table" then
         table.insert(lines, ("@@ -%d,%d +%d,%d @@"):format(h.oldStart, h.oldLines, h.newStart, h.newLines))
-        for _, row in ipairs(h.lines) do append(lines, row) end
+        for _, row in ipairs(h.lines) do
+          append(lines, row)
+        end
       end
     end
     return
@@ -51,7 +49,10 @@ end
 
 local function tool_result(lines, call, result, fallback, failed)
   if failed then
-    append(lines, "Error · " .. (message(result.error) or text(result.stderr) or message(result) or fallback or call.name))
+    append(
+      lines,
+      "Error · " .. (message(result.error) or text(result.stderr) or message(result) or fallback or call.name)
+    )
     return
   end
   local name = call.name:lower()
@@ -59,8 +60,17 @@ local function tool_result(lines, call, result, fallback, failed)
     append(lines, text(result.stdout) or text(result.output) or fallback)
     append(lines, result.stderr)
     if type(result.exitCode) == "number" then append(lines, "Exit " .. result.exitCode) end
-  elseif result.structuredPatch or result.diffString or result.diff or result.patch or result.beforeFullFileContent
-      or name:find("edit") or name:find("write") or name:find("replace") or name:find("patch") then
+  elseif
+    result.structuredPatch
+    or result.diffString
+    or result.diff
+    or result.patch
+    or result.beforeFullFileContent
+    or name:find("edit")
+    or name:find("write")
+    or name:find("replace")
+    or name:find("patch")
+  then
     changes(lines, result, call.args)
   elseif not name:find("read") then
     append(lines, message(result) or fallback)
@@ -84,25 +94,35 @@ local function codex(lines, state, item, phase)
   elseif kind == "file_change" and phase == "item.completed" then
     for _, file in ipairs(object(item.changes)) do
       local complete = item.status == "completed"
-      local label = complete and change_labels[file.kind] or (item.status or "File change") .. " · " .. (file.kind or "edit")
+      local label = complete and change_labels[file.kind]
+        or (item.status or "File change") .. " · " .. (file.kind or "edit")
       append(lines, label .. "  " .. (file.path or ""))
       if complete then changes(lines, file, {}) end
     end
   elseif kind == "mcp_tool_call" then
-    if phase == "item.started" then append(lines, ("%s · %s"):format(item.server, item.tool))
+    if phase == "item.started" then
+      append(lines, ("%s · %s"):format(item.server, item.tool))
     elseif phase == "item.completed" then
       append(lines, message(item.error))
-      for _, block in ipairs(object(object(item.result).content)) do append(lines, object(block).text) end
+      for _, block in ipairs(object(object(item.result).content)) do
+        append(lines, object(block).text)
+      end
     end
   elseif phase == "item.completed" then
     if kind == "agent_message" then
       state.last_message = text(item.text)
       append(lines, item.text)
-    elseif kind == "error" then append(lines, "Error · " .. (message(item) or "tool failed"))
-    elseif kind == "web_search" then append(lines, "Search  " .. (text(item.query) or ""))
+    elseif kind == "error" then
+      append(lines, "Error · " .. (message(item) or "tool failed"))
+    elseif kind == "web_search" then
+      append(lines, "Search  " .. (text(item.query) or ""))
     elseif kind == "todo_list" then
-      for _, task in ipairs(object(item.items)) do append(lines, (task.completed and "[x] " or "[ ] ") .. task.text) end
-    elseif kind ~= "reasoning" then append(lines, kind) end
+      for _, task in ipairs(object(item.items)) do
+        append(lines, (task.completed and "[x] " or "[ ] ") .. task.text)
+      end
+    elseif kind ~= "reasoning" then
+      append(lines, kind)
+    end
   end
 end
 
@@ -110,7 +130,10 @@ local function cursor_tool(lines, state, event)
   local tools = object(event.tool_call)
   local key, spec = "function", object(tools["function"])
   for name, value in pairs(tools) do
-    if type(name) == "string" and name:match("ToolCall$") then key, spec = name, object(value); break end
+    if type(name) == "string" and name:match("ToolCall$") then
+      key, spec = name, object(value)
+      break
+    end
   end
   local name = text(spec.name) or key:gsub("ToolCall$", "")
   name = name:sub(1, 1):upper() .. name:sub(2)
@@ -197,13 +220,21 @@ local function render(state, event)
   elseif kind == "result" then
     if event.result ~= state.last_message then append(lines, event.result) end
     state.last_message = text(event.result) or state.last_message
-    for _, err in ipairs(object(event.errors)) do append(lines, message(err)) end
+    for _, err in ipairs(object(event.errors)) do
+      append(lines, message(err))
+    end
     if event.is_error and #lines == 0 then append(lines, event.subtype or "Agent failed") end
   elseif kind == "system" then
     append(lines, text(event.message) or text(event.subtype))
-  elseif kind == "turn.started" or kind == "turn.completed" or kind == "stream_event"
-      or kind == "thinking" or kind == "rate_limit_event" then
+  elseif
+    kind == "turn.started"
+    or kind == "turn.completed"
+    or kind == "stream_event"
+    or kind == "thinking"
+    or kind == "rate_limit_event"
+  then
     -- The complete assistant/tool messages carry the user-facing content.
+    return prefix
   else
     return nil
   end
@@ -224,9 +255,7 @@ local function format_line(state, line, ending)
   return line .. ending
 end
 
-function M.new()
-  return { pending = "", tools = {} }
-end
+function M.new() return { pending = "", tools = {} } end
 
 -- A read can end inside a JSON string or even a UTF-8 character. Only decode
 -- complete records. Plain text may stream partial lines without a newline.

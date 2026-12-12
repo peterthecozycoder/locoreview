@@ -9,7 +9,9 @@ function M.capture(lines, first, last)
     if not lines[i] then break end
     table.insert(before, 1, lines[i])
   end
-  for i = first, last do table.insert(selected, lines[i]) end
+  for i = first, last do
+    table.insert(selected, lines[i])
+  end
   for i = last + 1, last + 3 do
     if not lines[i] then break end
     table.insert(after, lines[i])
@@ -122,19 +124,40 @@ function M.resolver(base, use_buffers)
     root = root or git.repo_root()
     if side == "new" and (not contents or (not base and vim.fn.filereadable(root .. "/" .. file) == 0)) then
       local range = item.commit and (item.commit .. "..HEAD") or "HEAD"
-      history[range] = history[range] or rename_pairs({
-        "git", "log", "--first-parent", "--reverse", "--format=", "--name-status", "-z", "-M",
-        "--diff-filter=R", range, "--",
-      })
+      history[range] = history[range]
+        or rename_pairs({
+          "git",
+          "log",
+          "--first-parent",
+          "--reverse",
+          "--format=",
+          "--name-status",
+          "-z",
+          "-M",
+          "--diff-filter=R",
+          range,
+          "--",
+        })
       for _, rename in ipairs(history[range]) do
         if rename[1] == file then file = rename[2] end
       end
       if not base then
-        working = working or rename_pairs({
-          "git", "diff", "--name-status", "-z", "--diff-filter=R", "-M", "HEAD", "--",
-        })
+        working = working
+          or rename_pairs({
+            "git",
+            "diff",
+            "--name-status",
+            "-z",
+            "--diff-filter=R",
+            "-M",
+            "HEAD",
+            "--",
+          })
         for _, rename in ipairs(working) do
-          if rename[1] == file then file = rename[2]; break end
+          if rename[1] == file then
+            file = rename[2]
+            break
+          end
         end
       end
       contents = read(file, side)
@@ -143,8 +166,6 @@ function M.resolver(base, use_buffers)
   end
 end
 
-function M.source_resolver()
-  return M.resolver(nil, true)
-end
+function M.source_resolver() return M.resolver(nil, true) end
 
 return M

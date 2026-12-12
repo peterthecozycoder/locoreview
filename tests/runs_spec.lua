@@ -8,18 +8,18 @@ local api = vim.api
 describe("background agent handoff", function()
   local tmp, root, ctx, previous_state, previous_cwd, previous_select, previous_input
   local previous_path
-  local agent = { name = "Scout", command = { "sh", "-c",
-    'cat >/dev/null; echo "working in $PWD"; while [ ! -e release ]; do sleep 0.05; done; echo "checked" >&2' } }
+  local agent = {
+    name = "Scout",
+    command = {
+      "sh",
+      "-c",
+      'cat >/dev/null; echo "working in $PWD"; while [ ! -e release ]; do sleep 0.05; done; echo "checked" >&2',
+    },
+  }
   local ids = { "RV-0001", "RV-0002" }
-  local function lines()
-    return table.concat(api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  end
-  local function key(lhs)
-    vim.fn.maparg(lhs, "n", false, true).callback()
-  end
-  local function wait_until(predicate)
-    assert.is_true(vim.wait(8000, predicate, 20))
-  end
+  local function lines() return table.concat(api.nvim_buf_get_lines(0, 0, -1, false), "\n") end
+  local function key(lhs) vim.fn.maparg(lhs, "n", false, true).callback() end
+  local function wait_until(predicate) assert.is_true(vim.wait(8000, predicate, 20)) end
   before_each(function()
     previous_cwd, previous_state = vim.fn.getcwd(), vim.env.XDG_STATE_HOME
     previous_select = vim.ui.select
@@ -31,9 +31,7 @@ describe("background agent handoff", function()
     vim.env.XDG_STATE_HOME = tmp .. "/state"
     vim.opt.runtimepath:append(previous_cwd)
     vim.fn.chdir(root)
-    local function git(args)
-      assert.are.equal(0, vim.system(vim.list_extend({ "git" }, args)):wait().code)
-    end
+    local function git(args) assert.are.equal(0, vim.system(vim.list_extend({ "git" }, args)):wait().code) end
     git({ "init", "-q" })
     vim.fn.writefile({ "one" }, "work.txt")
     git({ "add", "work.txt" })
@@ -42,7 +40,9 @@ describe("background agent handoff", function()
     config.setup({ agents = { agent } })
     ctx = runs.context(root, root .. "/review.md")
     for _, issue in ipairs({ "first", "second" }) do
-      assert(store.add(ctx.review_file, { file = "work.txt", line = 1, status = "open", severity = "low", issue = issue }))
+      assert(
+        store.add(ctx.review_file, { file = "work.txt", line = 1, status = "open", severity = "low", issue = issue })
+      )
     end
   end)
   after_each(function()
@@ -59,14 +59,27 @@ describe("background agent handoff", function()
   end)
 
   local function report(id, summary)
-    return "```json\n" .. vim.json.encode({ results = {
-      { id = id, outcome = "addressed", summary = summary, files = { "work.txt" }, checks = { "2 tests passed" } },
-    } }) .. "\n```"
+    return "```json\n"
+      .. vim.json.encode({
+        results = {
+          { id = id, outcome = "addressed", summary = summary, files = { "work.txt" }, checks = { "2 tests passed" } },
+        },
+      })
+      .. "\n```"
   end
 
   local function emit(output, code)
-    return { name = "Demo", command = { "sh", "-c",
-      [[cat >/dev/null; printf '%s' "$1"; exit "$2"]], "demo", output, tostring(code or 0) } }
+    return {
+      name = "Demo",
+      command = {
+        "sh",
+        "-c",
+        [[cat >/dev/null; printf '%s' "$1"; exit "$2"]],
+        "demo",
+        output,
+        tostring(code or 0),
+      },
+    }
   end
 
   it("jumps from list and transcript, preserving Markdown and linking the latest reply", function()
@@ -77,9 +90,7 @@ describe("background agent handoff", function()
     local answer = report(ids[1], "Fixed empty input")
     local run = assert(runs.launch(ctx, emit(answer), { ids[1] }))
     wait_until(function() return #runs.registry(ctx).runs == 0 end)
-    local function cards()
-      return vim.inspect(api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true }))
-    end
+    local function cards() return vim.inspect(api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) end
     wait_until(function() return cards():find("Fixed empty input", 1, true) end)
     assert.matches("Reported check: 2 tests passed", cards(), 1, true)
     key("A")
@@ -197,9 +208,13 @@ describe("background agent handoff", function()
   it("filters assigned comments and ignores reports inside provider tool output", function()
     assert(store.add(ctx.review_file, { file = "other", line = 1, status = "open", severity = "low", issue = "other" }))
     assert(store.mutate(ctx.review_file, ids[2], store.update, { file = "missing" }))
-    local output = vim.json.encode({ type = "item.completed", item = { type = "command_execution",
-      aggregated_output = report(ids[2], "tool output"), exit_code = 0 } }) .. "\n" ..
-      vim.json.encode({ type = "item.completed", item = { type = "agent_message", text = report(ids[1], "Done") } })
+    local output = vim.json.encode({
+      type = "item.completed",
+      item = { type = "command_execution", aggregated_output = report(ids[2], "tool output"), exit_code = 0 },
+    }) .. "\n" .. vim.json.encode({
+      type = "item.completed",
+      item = { type = "agent_message", text = report(ids[1], "Done") },
+    })
     assert(runs.launch(ctx, emit(output), ids))
     wait_until(function() return #runs.registry(ctx).runs == 0 end)
     pr.open()
@@ -245,7 +260,9 @@ describe("background agent handoff", function()
   it("keeps late replies in launch order without restoring a deleted comment", function()
     local first = assert(runs.launch(ctx, agent, ids))
     assert(store.mutate(ctx.review_file, ids[2], store.delete))
-    assert(store.add(ctx.review_file, { file = "work.txt", line = 1, status = "open", severity = "low", issue = "new" }))
+    assert(
+      store.add(ctx.review_file, { file = "work.txt", line = 1, status = "open", severity = "low", issue = "new" })
+    )
     assert(runs.launch(ctx, emit(report(ids[1], "Partial fix"), 1), { ids[1] }, { [first.id] = true }))
     wait_until(function() return #runs.registry(ctx).runs == 1 end)
     assert(store.mutate(ctx.review_file, ids[1], store.update, { issue = "Reviewer edit" }))
@@ -284,9 +301,7 @@ describe("background agent handoff", function()
     assert.matches("#1 running", cards, 1, true)
     local tick = api.nvim_buf_get_changedtick(0)
     vim.cmd("redraw")
-    wait_until(function()
-      return vim.inspect(api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) ~= cards
-    end)
+    wait_until(function() return vim.inspect(api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) ~= cards end)
     assert.are.equal(tick, api.nvim_buf_get_changedtick(0))
     local items = assert(store.load(ctx.review_file))
     assert.are.equal("Scout", items[1].assigned_to)
@@ -312,9 +327,17 @@ describe("background agent handoff", function()
   end)
 
   it("reconciles a run left active after its processes have disappeared", function()
-    local run = { id = 1, agent = "Scout", review_file = ctx.review_file, root = root, status = "running",
-      started = os.time(), comments = { { id = ids[1], file = "work.txt" } },
-      worker_pid = 2147483646, agent_pid = 2147483645 }
+    local run = {
+      id = 1,
+      agent = "Scout",
+      review_file = ctx.review_file,
+      root = root,
+      status = "running",
+      started = os.time(),
+      comments = { { id = ids[1], file = "work.txt" } },
+      worker_pid = 2147483646,
+      agent_pid = 2147483645,
+    }
     local dir = runs.directory(ctx, run.id)
     assert(fs.write(dir .. "/run.json", vim.json.encode(run)))
     assert(fs.write(ctx.registry, vim.json.encode({ last_id = 1, runs = { run } })))
@@ -340,17 +363,26 @@ describe("background agent handoff", function()
   end)
 
   it("stops the selected run and its shell tool, keeping the other run and the transcript", function()
-    local stubborn = { name = "Writer", command = { "sh", "-c", [[
+    local stubborn = {
+      name = "Writer",
+      command = {
+        "sh",
+        "-c",
+        [[
       cat >/dev/null
       echo edited >work.txt
       echo "edit saved"
       sh -c 'trap "" TERM; echo $$ >tool.pid; while [ ! -e release ]; do sleep 0.05; done' &
       wait
-    ]] } }
+    ]],
+      },
+    }
     local writer = assert(runs.launch(ctx, stubborn, { ids[1] }))
     local other = assert(runs.launch(ctx, agent, { ids[2] }))
     local dir = runs.directory(ctx, writer.id)
-    wait_until(function() return fs.read(root .. "/tool.pid") and fs.read(dir .. "/transcript.log") == "edit saved\n" end)
+    wait_until(
+      function() return fs.read(root .. "/tool.pid") and fs.read(dir .. "/transcript.log") == "edit saved\n" end
+    )
     local tool_pid = tonumber(fs.read(root .. "/tool.pid"))
     pr.open()
     key("A")
@@ -417,7 +449,8 @@ describe("background agent handoff", function()
     local bin = tmp .. "/bin"
     vim.fn.mkdir(bin, "p")
     vim.fn.writefile({
-      "#!/bin/sh", "cat >/dev/null",
+      "#!/bin/sh",
+      "cat >/dev/null",
       [[printf '%s\n' '{"type":"tool_call","subtype":"completed","tool_call":{"editToolCall":{"args":{"path":"work.txt"},"result":{"success":{"diffString":"@@ -1 +1 @@\n-one\n+two"}}}}}']],
       "while [ ! -f release ]; do sleep 0.05; done",
     }, bin .. "/cursor-agent")
@@ -486,7 +519,10 @@ describe("background agent handoff", function()
     key("<Space>")
     local asked = 0
     local command
-    vim.ui.input = function(_, done) asked = asked + 1; done(command) end
+    vim.ui.input = function(_, done)
+      asked = asked + 1
+      done(command)
+    end
     key("<C-r>") -- Cancelling keeps the checklist and preview.
     assert.are.equal(1, asked)
     assert.are.equal(picker, api.nvim_get_current_win())
@@ -537,7 +573,9 @@ describe("background agent handoff", function()
     key("<C-r>")
     assert.are_not.equal(picker, api.nvim_get_current_win())
     assert.are.equal(2, #runs.registry(ctx).runs)
-    for _, item in ipairs(store.load(ctx.review_file)) do assert.are.equal("Second", item.assigned_to) end
+    for _, item in ipairs(store.load(ctx.review_file)) do
+      assert.are.equal("Second", item.assigned_to)
+    end
   end)
 
   it("excludes finished work until reopened and allows retries after failure", function()
@@ -599,8 +637,22 @@ describe("background agent handoff", function()
     }, script)
     local children = {}
     for _, id in ipairs(ids) do
-      table.insert(children, vim.system({ vim.v.progpath, "-u", "NONE", "-i", "NONE", "-l", script,
-        previous_cwd, root, vim.json.encode(agent), id }))
+      table.insert(
+        children,
+        vim.system({
+          vim.v.progpath,
+          "-u",
+          "NONE",
+          "-i",
+          "NONE",
+          "-l",
+          script,
+          previous_cwd,
+          root,
+          vim.json.encode(agent),
+          id,
+        })
+      )
     end
     vim.fn.writefile({}, root .. "/start")
     for _, child in ipairs(children) do

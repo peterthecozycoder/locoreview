@@ -7,13 +7,20 @@ describe("comment view", function()
     end
     error("missing mapping " .. key)
   end
-  local function contents()
-    return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
-  end
+  local function contents() return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") end
   local function add(items, fields)
-    return (store.insert(items, vim.tbl_extend("force", {
-      file = "README.md", line = 5, status = "open", severity = "medium", issue = "First comment",
-    }, fields or {})))
+    return (
+      store.insert(
+        items,
+        vim.tbl_extend("force", {
+          file = "README.md",
+          line = 5,
+          status = "open",
+          severity = "medium",
+          issue = "First comment",
+        }, fields or {})
+      )
+    )
   end
   before_each(function()
     path = vim.fn.tempname()
@@ -82,7 +89,15 @@ describe("comment view", function()
     press("<C-g>")
     assert.are.equal("medium", store.load(path)[1].severity)
     assert.are.equal("high", store.load(path)[2].severity)
-    assert.matches("RV%-0002", vim.api.nvim_buf_get_lines(buf, vim.api.nvim_win_get_cursor(win)[1] - 1, vim.api.nvim_win_get_cursor(win)[1], false)[1])
+    assert.matches(
+      "RV%-0002",
+      vim.api.nvim_buf_get_lines(
+        buf,
+        vim.api.nvim_win_get_cursor(win)[1] - 1,
+        vim.api.nvim_win_get_cursor(win)[1],
+        false
+      )[1]
+    )
   end)
   it("opens review Markdown directly from the repository list", function()
     view.open(path)
@@ -90,7 +105,8 @@ describe("comment view", function()
     assert.are.equal(vim.fn.resolve(path), vim.fn.resolve(vim.api.nvim_buf_get_name(0)))
   end)
   it("filters source ranges and removed-line comments independently", function()
-    local items = add(store.load(path), { file = "old.lua", line = 3, end_line = 7, line_ref = "old", issue = "Removed comment" })
+    local items =
+      add(store.load(path), { file = "old.lua", line = 3, end_line = 7, line_ref = "old", issue = "Removed comment" })
     assert.is_true(store.save(path, items))
     buf, win = view.open(path, { file = "old.lua", line = 5, side = "old" })
     assert.matches("Removed comment", contents())
@@ -115,6 +131,39 @@ describe("comment view", function()
     assert.are.equal(2, #items)
     assert.are.equal("Second comment", items[1].issue)
     assert.are.equal("Arrived while confirming", items[2].issue)
+  end)
+  local function replace_selected()
+    local original = store.load(path)[2]
+    local items = assert(store.mutate(path, original, store.delete))
+    local replacement = add(items, { issue = "Second comment" })
+    replacement[2].created_at = original.created_at
+    replacement[2].updated_at = original.updated_at
+    assert.are.equal(original.id, replacement[2].id)
+    assert.are_not.equal(original.thread, replacement[2].thread)
+    assert(store.save(path, replacement))
+    return store.load(path)
+  end
+  it("keeps a pending draft when an identical replacement reuses the ID", function()
+    buf, win = view.open(path)
+    press("]c")
+    press("e")
+    local editor = vim.api.nvim_get_current_win()
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, { "Unsaved draft" })
+    local replacement = replace_selected()
+    press("<C-s>")
+    assert.are.same(replacement, store.load(path))
+    assert.are.equal(editor, vim.api.nvim_get_current_win())
+    assert.are.equal("Unsaved draft", vim.api.nvim_buf_get_lines(0, 0, 1, false)[1])
+  end)
+  it("rejects a pending delete when the ID has been reused", function()
+    buf, win = view.open(path)
+    press("]c")
+    local confirm
+    require("locoreview.ui").prompt_confirm = function(_, cb) confirm = cb end
+    press("d")
+    local replacement = replace_selected()
+    confirm(true)
+    assert.are.same(replacement, store.load(path))
   end)
   it("retains a draft and its parent view on failed save", function()
     buf, win = view.open(path)

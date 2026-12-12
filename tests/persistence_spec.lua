@@ -3,7 +3,10 @@ describe("comment persistence", function()
   local fs = require("locoreview.fs")
   local path, buf
   local function item(issue)
-    return store.insert({}, { file = "a.lua", line = 1, severity = "medium", status = "open", issue = issue or "Comment" })
+    return store.insert(
+      {},
+      { file = "a.lua", line = 1, severity = "medium", status = "open", issue = issue or "Comment" }
+    )
   end
   before_each(function() path = vim.fn.tempname() end)
   after_each(function()
@@ -17,12 +20,45 @@ describe("comment persistence", function()
     assert.is_true(store.save(path, items))
     assert.are.same(items, store.load(path))
   end)
+  it("upgrades a legacy comment on edit and keeps its thread across changes", function()
+    local original =
+      "# Review Comments\n## RV-0001\nfile: a.lua\nline: 1\nseverity: low\nstatus: open\nissue:\nOriginal"
+    assert(fs.write(path, original))
+    local legacy = assert(store.load(path))[1]
+    assert.is_nil(legacy.thread)
+    assert.are.equal(original, fs.read(path))
+    assert(store.mutate(path, legacy, store.update, { issue = "Revised" }))
+    local edited = assert(store.load(path))[1]
+    assert.is_string(edited.thread)
+    local saved, err = store.mutate(path, legacy, store.delete)
+    assert.is_nil(saved)
+    assert.matches("RV-0001 changed or was deleted", err, 1, true)
+    assert(store.mutate(path, edited, store.transition, "fixed"))
+    assert.are.equal(edited.thread, store.load(path)[1].thread)
+  end)
+  it("leaves malformed review files byte-for-byte intact on add", function()
+    local items = item()
+    for _, heading in ipairs({ "### RV-0001", "## Commit abc123\n## RV-0001" }) do
+      local original = require("locoreview.formatter").format(items):gsub("## RV%-0001", heading)
+      assert(fs.write(path, original))
+      local saved, err = store.add(path, items[1])
+      assert.is_nil(saved)
+      assert.matches("line %d+", err)
+      assert.are.equal(original, fs.read(path))
+    end
+  end)
   it("reuses an earlier commit section and preserves legacy and edited comments", function()
     local first, second = string.rep("a", 40), string.rep("b", 40)
     local items = item("Legacy comment")
     for _, revision in ipairs({ first, second, first }) do
-      items = assert(store.insert(items, { commit = revision, file = "a.lua", line = 1,
-        severity = "medium", status = "open", issue = "Heading in comment:\n### RV-9999" }))
+      items = assert(store.insert(items, {
+        commit = revision,
+        file = "a.lua",
+        line = 1,
+        severity = "medium",
+        status = "open",
+        issue = "Heading in comment:\n### RV-9999",
+      }))
     end
     assert(store.save(path, items))
     assert(store.mutate(path, "RV-0002", store.transition, "fixed"))
@@ -89,12 +125,26 @@ describe("comment persistence", function()
     ]]
     local processes = {}
     for _, name in ipairs({ "A", "B" }) do
-      local command = "local ok,err=pcall(function() " .. worker
+      local command = "local ok,err=pcall(function() "
+        .. worker
         .. " end); if not ok then print(err); vim.cmd('cquit 1') end"
-      table.insert(processes, vim.system({ vim.v.progpath, "--headless", "-u", "NONE", "-i", "NONE",
-        "-c", "lua " .. command, "-c", "qa!" }, {
-        env = { REVIEW_ROOT = vim.fn.getcwd(), REVIEW_PATH = path, REVIEW_WORKER = name },
-      }))
+      table.insert(
+        processes,
+        vim.system({
+          vim.v.progpath,
+          "--headless",
+          "-u",
+          "NONE",
+          "-i",
+          "NONE",
+          "-c",
+          "lua " .. command,
+          "-c",
+          "qa!",
+        }, {
+          env = { REVIEW_ROOT = vim.fn.getcwd(), REVIEW_PATH = path, REVIEW_WORKER = name },
+        })
+      )
     end
     for _, process in ipairs(processes) do
       local result = process:wait(10000)

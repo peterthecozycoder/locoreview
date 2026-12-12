@@ -1,9 +1,7 @@
 local M = {}
 
 function M.deepcopy(value)
-  if type(value) ~= "table" then
-    return value
-  end
+  if type(value) ~= "table" then return value end
 
   local out = {}
   for k, v in pairs(value) do
@@ -13,36 +11,30 @@ function M.deepcopy(value)
 end
 
 function M.trim(value)
-  if value == nil then
-    return ""
-  end
+  if value == nil then return "" end
 
   return (tostring(value):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-function M.now_utc()
-  return os.date("!%Y-%m-%dT%H:%M:%SZ")
-end
+function M.now_utc() return os.date("!%Y-%m-%dT%H:%M:%SZ") end
 
 function M.truncate(str, max)
   local s = tostring(str or ""):gsub("\n.*", "")
-  if #s <= max then
-    return s
-  end
+  if #s <= max then return s end
   return s:sub(1, max - 3) .. "..."
 end
 
 function M.format_age(iso_date)
-  if not iso_date then
-    return ""
-  end
+  if not iso_date then return "" end
   local y, mo, d, h, mi, s = iso_date:match("(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
-  if not y then
-    return ""
-  end
+  if not y then return "" end
   local then_t = os.time({
-    year = tonumber(y), month = tonumber(mo), day = tonumber(d),
-    hour = tonumber(h), min = tonumber(mi), sec = tonumber(s),
+    year = tonumber(y),
+    month = tonumber(mo),
+    day = tonumber(d),
+    hour = tonumber(h),
+    min = tonumber(mi),
+    sec = tonumber(s),
   })
   local diff = os.difftime(os.time(), then_t)
   if diff < 60 then

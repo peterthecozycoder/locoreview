@@ -3,16 +3,20 @@ package.path = "./lua/?.lua;./lua/?/init.lua;" .. package.path
 describe("review store", function()
   local store = require("locoreview.store")
 
-  it("returns RV-0001 for empty next_id", function()
-    assert.are.equal("RV-0001", store.next_id({}))
-  end)
+  it("returns RV-0001 for empty next_id", function() assert.are.equal("RV-0001", store.next_id({})) end)
 
-  it("returns next max id", function()
-    assert.are.equal("RV-0004", store.next_id({
-      { id = "RV-0001" },
-      { id = "RV-0003" },
-    }))
-  end)
+  it(
+    "returns next max id",
+    function()
+      assert.are.equal(
+        "RV-0004",
+        store.next_id({
+          { id = "RV-0001" },
+          { id = "RV-0003" },
+        })
+      )
+    end
+  )
 
   it("inserts and persists item via save/load", function()
     local items, inserted = assert(store.insert({}, {

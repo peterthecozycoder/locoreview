@@ -13,9 +13,7 @@ local function duration(run)
   return ("%dm %02ds"):format(math.floor(seconds / 60), seconds % 60)
 end
 
-local function clean(text)
-  return (text:gsub("\27%[[%d;?]*[ -/]*[@-~]", ""):gsub("\r\n", "\n"):gsub("\r", "\n"))
-end
+local function clean(text) return (text:gsub("\27%[[%d;?]*[ -/]*[@-~]", ""):gsub("\r\n", "\n"):gsub("\r", "\n")) end
 
 local function preview(dir, run)
   if run.results then
@@ -38,9 +36,7 @@ end
 
 local function diff_highlight(line, hunk)
   if line:match("^@@") or line:match("^```diff%s*$") then return "DiffChange", true end
-  if line:match("^diff %-%-git ") or line:match("^%-%-%- ") or line:match("^%+%+%+ ") then
-    return "Title", false
-  end
+  if line:match("^diff %-%-git ") or line:match("^%-%-%- ") or line:match("^%+%+%+ ") then return "Title", false end
   if hunk then
     local prefix = line:sub(1, 1)
     if prefix == "+" then return "DiffAdd", true end
@@ -72,17 +68,36 @@ function M.open(owner, ctx, selected_id, transcript_open)
     local w, h = math.max(1, math.min(100, width - 4)), math.max(1, math.min(26, height - 4))
     local run = selected_run()
     local action = ""
-    if run and run.status == "running" and run.can_stop then action = "s stop · "
-    elseif retryable(run) and run.review_file == ctx.review_file then action = "R retry · " end
+    if run and run.status == "running" and run.can_stop then
+      action = "s stop · "
+    elseif retryable(run) and run.review_file == ctx.review_file then
+      action = "R retry · "
+    end
     local title, footer = " Agent runs ", " " .. action .. "c comments · Enter open · q close "
     if detail then
       title = (" %s #%d · %s · %s "):format(detail.agent, detail.id, detail.status, detail.detail or duration(detail))
       local toggle = runs.is_active(detail) and "" or (report_rows and "t transcript · " or "t report · ")
-      footer = " " .. action .. toggle .. "r " .. (raw and "formatted" or "raw") .. " · c comments · D checkout diff · q back "
+      footer = " "
+        .. action
+        .. toggle
+        .. "r "
+        .. (raw and "formatted" or "raw")
+        .. " · c comments · D checkout diff · q back "
     end
-    return { relative = "win", win = owner, width = w, height = h, style = "minimal", border = "rounded",
-      row = math.max(0, math.floor((height - h) / 2) - 1), col = math.max(0, math.floor((width - w) / 2) - 1),
-      title = title, title_pos = "center", footer = footer, footer_pos = "left" }
+    return {
+      relative = "win",
+      win = owner,
+      width = w,
+      height = h,
+      style = "minimal",
+      border = "rounded",
+      row = math.max(0, math.floor((height - h) / 2) - 1),
+      col = math.max(0, math.floor((width - w) / 2) - 1),
+      title = title,
+      title_pos = "center",
+      footer = footer,
+      footer_pos = "left",
+    }
   end
   win = api.nvim_open_win(buf, true, layout())
   vim.wo[win].cursorline = true
@@ -96,7 +111,9 @@ function M.open(owner, ctx, selected_id, transcript_open)
     if registry ~= registry_text then
       records, previews = runs.history(ctx), {}
       by_id = {}
-      for _, run in ipairs(records) do by_id[run.id] = run end
+      for _, run in ipairs(records) do
+        by_id[run.id] = run
+      end
       has_active = runs.is_active(records[1])
       registry_text = registry
     elseif not has_active and not selected then
@@ -108,9 +125,13 @@ function M.open(owner, ctx, selected_id, transcript_open)
     row_ids = {}
     for _, run in ipairs(records) do
       local ids = {}
-      for _, c in ipairs(run.comments) do table.insert(ids, c.id) end
-      table.insert(lines, ("#%-4d %-12s %-9s %7s  %s"):format(
-        run.id, run.agent, run.status, duration(run), table.concat(ids, ", ")))
+      for _, c in ipairs(run.comments) do
+        table.insert(ids, c.id)
+      end
+      table.insert(
+        lines,
+        ("#%-4d %-12s %-9s %7s  %s"):format(run.id, run.agent, run.status, duration(run), table.concat(ids, ", "))
+      )
       row_ids[#lines] = run.id
       if run.id == selected then target = #lines end
       if not previews[run.id] or runs.is_active(run) then
@@ -149,7 +170,9 @@ function M.open(owner, ctx, selected_id, transcript_open)
       local first = #lines + 1
       table.insert(lines, comment.id .. " · " .. label)
       vim.list_extend(lines, replies.details(result))
-      for row = first, #lines do report_rows[row] = comment.id end
+      for row = first, #lines do
+        report_rows[row] = comment.id
+      end
       table.insert(lines, "")
     end
     api.nvim_buf_clear_namespace(buf, ns, 0, -1)
@@ -198,7 +221,9 @@ function M.open(owner, ctx, selected_id, transcript_open)
     render_list(selected)
   end
   local opts = { buffer = buf, silent = true, nowait = true }
-  for _, key in ipairs({ "q", "<Esc>" }) do vim.keymap.set("n", key, back, opts) end
+  for _, key in ipairs({ "q", "<Esc>" }) do
+    vim.keymap.set("n", key, back, opts)
+  end
   local function open_output()
     report_rows = nil
     offset, decoder, hunk = 0, transcript.new(), false
@@ -219,16 +244,18 @@ function M.open(owner, ctx, selected_id, transcript_open)
     detail = runs.record(runs.directory(ctx, id))
     if detail then
       raw = false
-      if runs.is_active(detail) then open_output() else show_report() end
+      if runs.is_active(detail) then
+        open_output()
+      else
+        show_report()
+      end
     end
   end, opts)
   vim.keymap.set("n", "c", function()
     local id = detail and detail.id or row_ids[api.nvim_win_get_cursor(win)[1]]
     if not id then return end
     local run = runs.record(runs.directory(ctx, id))
-    if not run or run.review_file ~= ctx.review_file then
-      return ui.notify("Run unavailable in this review file")
-    end
+    if not run or run.review_file ~= ctx.review_file then return ui.notify("Run unavailable in this review file") end
     local target = report_rows and report_rows[api.nvim_win_get_cursor(win)[1]]
     require("locoreview.pr_view").jump_to_run(run, close, target)
   end, opts)
@@ -250,15 +277,26 @@ function M.open(owner, ctx, selected_id, transcript_open)
       local ok, why = runs.stop(ctx, id)
       if not ok then ui.notify(why, vim.log.levels.WARN) end
       if not api.nvim_win_is_valid(win) then return end
-      if detail then render_detail() else render_list(id) end
+      if detail then
+        render_detail()
+      else
+        render_list(id)
+      end
     end)
   end, opts)
   vim.keymap.set("n", "t", function()
     if not detail or runs.is_active(detail) then return end
-    if report_rows then open_output() else show_report() end
+    if report_rows then
+      open_output()
+    else
+      show_report()
+    end
   end, opts)
   vim.keymap.set("n", "r", function()
-    if detail then raw = not raw; open_output() end
+    if detail then
+      raw = not raw
+      open_output()
+    end
   end, opts)
   vim.keymap.set("n", "D", function()
     if not detail then return end
@@ -272,20 +310,36 @@ function M.open(owner, ctx, selected_id, transcript_open)
   end
   local timer = vim.fn.timer_start(750, function()
     if not api.nvim_win_is_valid(win) or api.nvim_win_get_tabpage(win) ~= api.nvim_get_current_tabpage() then return end
-    if detail then render_detail() else render_list() end
+    if detail then
+      render_detail()
+    else
+      render_list()
+    end
   end, { ["repeat"] = -1 })
   local group = api.nvim_create_augroup("locoreview_runs_" .. win, {})
-  api.nvim_create_autocmd("CursorMoved", { group = group, buffer = buf, callback = function()
-    if not detail and api.nvim_win_is_valid(win) then api.nvim_win_set_config(win, layout()) end
-  end })
-  api.nvim_create_autocmd({ "WinResized", "VimResized" }, { group = group, callback = function()
-    if api.nvim_win_is_valid(win) and api.nvim_win_is_valid(owner) then api.nvim_win_set_config(win, layout()) end
-  end })
+  api.nvim_create_autocmd("CursorMoved", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      if not detail and api.nvim_win_is_valid(win) then api.nvim_win_set_config(win, layout()) end
+    end,
+  })
+  api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+    group = group,
+    callback = function()
+      if api.nvim_win_is_valid(win) and api.nvim_win_is_valid(owner) then api.nvim_win_set_config(win, layout()) end
+    end,
+  })
   api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(owner), callback = close })
-  api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, once = true, callback = function()
-    vim.fn.timer_stop(timer)
-    api.nvim_del_augroup_by_id(group)
-  end })
+  api.nvim_create_autocmd("BufWipeout", {
+    group = group,
+    buffer = buf,
+    once = true,
+    callback = function()
+      vim.fn.timer_stop(timer)
+      api.nvim_del_augroup_by_id(group)
+    end,
+  })
   return win
 end
 

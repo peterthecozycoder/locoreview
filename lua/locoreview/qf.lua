@@ -9,9 +9,7 @@ local util = require("locoreview.util")
 local last_filter = nil
 local SEVERITY_ORDER = { high = 1, medium = 2, low = 3 }
 
-local function default_filter(item)
-  return item.status == "open"
-end
+local function default_filter(item) return item.status == "open" end
 
 local function review_rows(path)
   local rows = {}
@@ -36,20 +34,14 @@ function M.populate(items, filter, review_path)
   local matched = {}
 
   for _, item in ipairs(items or {}) do
-    if matcher(item) then
-      table.insert(matched, item)
-    end
+    if matcher(item) then table.insert(matched, item) end
   end
 
   table.sort(matched, function(a, b)
     local sa = SEVERITY_ORDER[a.severity] or 99
     local sb = SEVERITY_ORDER[b.severity] or 99
-    if sa ~= sb then
-      return sa < sb
-    end
-    if a.file ~= b.file then
-      return a.file < b.file
-    end
+    if sa ~= sb then return sa < sb end
+    if a.file ~= b.file then return a.file < b.file end
     return a.line < b.line
   end)
 
@@ -59,13 +51,9 @@ function M.populate(items, filter, review_path)
   local resolve = require("locoreview.anchor").source_resolver()
   for _, item in ipairs(matched) do
     local line, filename = resolve(item)
-    if filename:sub(1, 1) ~= "/" then
-      filename = root .. "/" .. filename
-    end
+    if filename:sub(1, 1) ~= "/" then filename = root .. "/" .. filename end
     local use_review = item.line_ref == "old" or not line
-    if use_review and review_path then
-      review_lines = review_lines or review_rows(review_path)
-    end
+    if use_review and review_path then review_lines = review_lines or review_rows(review_path) end
     table.insert(entries, {
       filename = use_review and review_path or filename,
       lnum = use_review and (review_lines and review_lines[item.id] or 1) or line,
@@ -101,12 +89,8 @@ function M.refresh(items, path)
   end
 
   local entries, populate_err = M.populate(items, last_filter, path)
-  if not entries then
-    return nil, populate_err
-  end
-  if vim.api.nvim_win_is_valid(current_win) then
-    vim.api.nvim_set_current_win(current_win)
-  end
+  if not entries then return nil, populate_err end
+  if vim.api.nvim_win_is_valid(current_win) then vim.api.nvim_set_current_win(current_win) end
   return entries
 end
 

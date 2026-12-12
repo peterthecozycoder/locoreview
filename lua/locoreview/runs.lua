@@ -22,9 +22,7 @@ local function read_json(path)
   return result
 end
 
-local function save_json(path, value)
-  assert(fs.write(path, vim.json.encode(value) .. "\n"), "Could not save " .. path)
-end
+local function save_json(path, value) assert(fs.write(path, vim.json.encode(value) .. "\n"), "Could not save " .. path) end
 
 function M.registry(ctx)
   local _, err, code = uv.fs_stat(ctx.registry)
@@ -32,28 +30,29 @@ function M.registry(ctx)
   if err then return nil, err end
   local registry, why = read_json(ctx.registry)
   if not registry then return nil, why end
-  if type(registry) ~= "table" or type(registry.runs) ~= "table" or not vim.islist(registry.runs)
-      or type(registry.last_id) ~= "number" then
+  if
+    type(registry) ~= "table"
+    or type(registry.runs) ~= "table"
+    or not vim.islist(registry.runs)
+    or type(registry.last_id) ~= "number"
+  then
     return nil, "Invalid run registry in " .. ctx.registry
   end
   return registry
 end
 
-function M.directory(ctx, id)
-  return ctx.dir .. "/runs/" .. id
-end
+function M.directory(ctx, id) return ctx.dir .. "/runs/" .. id end
 
-function M.record(dir)
-  return read_json(dir .. "/run.json")
-end
+function M.record(dir) return read_json(dir .. "/run.json") end
 
-function M.is_active(run)
-  return run and (run.status == "running" or run.status == "stopping")
-end
+function M.is_active(run) return run and (run.status == "running" or run.status == "stopping") end
 
 local function remove_run(registry, id)
   for index, run in ipairs(registry.runs) do
-    if run.id == id then table.remove(registry.runs, index); return true end
+    if run.id == id then
+      table.remove(registry.runs, index)
+      return true
+    end
   end
 end
 
@@ -63,9 +62,7 @@ local function exited(pid)
   return code == "ESRCH"
 end
 
-local function interrupted(run)
-  return exited(run.worker_pid) and exited(run.agent_pid)
-end
+local function interrupted(run) return exited(run.worker_pid) and exited(run.agent_pid) end
 
 function M.has_interrupted_run(active)
   for _, run in ipairs(active) do
@@ -111,9 +108,7 @@ local function recover(ctx, registry)
 end
 
 function M.reconcile(ctx)
-  return fs.with_lock(ctx.registry, function()
-    return recover(ctx, assert(M.registry(ctx)))
-  end)
+  return fs.with_lock(ctx.registry, function() return recover(ctx, assert(M.registry(ctx))) end)
 end
 
 -- Send the request to the worker that owns this run. An editor may reopen the
@@ -165,7 +160,9 @@ function M.history(ctx)
         -- opens. Readers can briefly see the older record during that commit.
         if not published then
           published = {}
-          for _, entry in ipairs((M.registry(ctx) or {}).runs or {}) do published[entry.id] = entry end
+          for _, entry in ipairs((M.registry(ctx) or {}).runs or {}) do
+            published[entry.id] = entry
+          end
         end
         run = published[run.id]
       end
@@ -183,7 +180,9 @@ function M.by_comment(active, path)
   local by_id = {}
   for _, run in ipairs(active) do
     if run.review_file == path then
-      for _, comment in ipairs(run.comments) do by_id[comment.id] = run end
+      for _, comment in ipairs(run.comments) do
+        by_id[comment.id] = run
+      end
     end
   end
   return by_id
@@ -203,24 +202,34 @@ function M.handoff(ids, path, ctx, active, run, options)
       task = task .. "\n\nPrevious attempt for " .. id .. ":\n" .. table.concat(lines, "\n")
     end
   end
-  if options and options.instructions then
-    task = task .. "\n\nReviewer follow-up: " .. options.instructions
-  end
+  if options and options.instructions then task = task .. "\n\nReviewer follow-up: " .. options.instructions end
   local contract = replies.prompt
   if not ctx then return task .. "\n\n" .. contract end
   local comparison = ctx.base and ("committed changes in " .. ctx.base .. "...HEAD")
     or "staged and unstaged changes against HEAD (git diff HEAD)"
   local lines = {
-    task, "Work directly in " .. ctx.root .. ". Inspect " .. comparison .. " in this checkout.",
-    "Before each edit, read the current file and check " .. ctx.registry .. " for other active runs if the registry exists.",
+    task,
+    "Work directly in " .. ctx.root .. ". Inspect " .. comparison .. " in this checkout.",
+    "Before each edit, read the current file and check "
+      .. ctx.registry
+      .. " for other active runs if the registry exists.",
     "Preserve existing changes. If edits overlap on the same lines, report the overlap by comment ID.",
   }
   if run then table.insert(lines, 1, ("You are %s, run #%d."):format(run.agent, run.id)) end
   for _, other in ipairs(active) do
     local comments = {}
-    for _, c in ipairs(other.comments) do table.insert(comments, c.id .. " (" .. c.file .. ")") end
-    table.insert(lines, ("Active: %s #%d is addressing %s in %s."):format(
-      other.agent, other.id, table.concat(comments, ", "), other.review_file))
+    for _, c in ipairs(other.comments) do
+      table.insert(comments, c.id .. " (" .. c.file .. ")")
+    end
+    table.insert(
+      lines,
+      ("Active: %s #%d is addressing %s in %s."):format(
+        other.agent,
+        other.id,
+        table.concat(comments, ", "),
+        other.review_file
+      )
+    )
   end
   table.insert(lines, contract)
   return table.concat(lines, "\n\n") .. "\n"
@@ -271,7 +280,9 @@ function M.launch(ctx, agent, ids, confirmed, options)
   if #ids == 0 then return nil, "Select at least one comment to run" end
   if not fs.mkdir(ctx.dir, 448) then return nil, "Could not create " .. ctx.dir end
   local selected = {}
-  for _, id in ipairs(ids) do selected[id] = true end
+  for _, id in ipairs(ids) do
+    selected[id] = true
+  end
   return fs.with_lock(ctx.registry, function()
     local registry = recover(ctx, assert(M.registry(ctx)))
     local overlap = conflicts(registry.runs, ctx.review_file, selected, confirmed)
@@ -298,15 +309,29 @@ function M.launch(ctx, agent, ids, confirmed, options)
       if #comments ~= #ids then return nil, "A selected comment was removed. Reopen the handoff to refresh it." end
 
       local id = registry.last_id + 1
-      while uv.fs_stat(M.directory(ctx, id)) do id = id + 1 end
+      while uv.fs_stat(M.directory(ctx, id)) do
+        id = id + 1
+      end
       local dir = M.directory(ctx, id)
       vim.fn.mkdir(dir, "p", 448)
-      local run = { id = id, uid = uid, agent = agent.name, review_file = ctx.review_file, root = ctx.root,
-        instructions = options and options.instructions, status = "starting", started = os.time(), comments = comments }
+      local run = {
+        id = id,
+        uid = uid,
+        agent = agent.name,
+        review_file = ctx.review_file,
+        root = ctx.root,
+        instructions = options and options.instructions,
+        status = "starting",
+        started = os.time(),
+        comments = comments,
+      }
       local assigned = false
       local ok, err = pcall(function()
         save_json(dir .. "/run.json", run)
-        assert(fs.write(dir .. "/prompt.md", M.handoff(ids, ctx.review_file, ctx, registry.runs, run, options)), "Could not save handoff")
+        assert(
+          fs.write(dir .. "/prompt.md", M.handoff(ids, ctx.review_file, ctx, registry.runs, run, options)),
+          "Could not save handoff"
+        )
         run.worker_pid, run.agent_pid, run.can_stop = start_worker(ctx, dir, agent.command)
         run.status = "running"
         assert(store.save(ctx.review_file, items))

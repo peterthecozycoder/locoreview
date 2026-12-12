@@ -32,35 +32,21 @@ M.VALID_TRANSITIONS = {
   },
 }
 
-local function is_status(value)
-  return type(value) == "string" and M.STATUS[value] ~= nil
-end
+local function is_status(value) return type(value) == "string" and M.STATUS[value] ~= nil end
 
-local function is_severity(value)
-  return type(value) == "string" and M.SEVERITY[value] ~= nil
-end
+local function is_severity(value) return type(value) == "string" and M.SEVERITY[value] ~= nil end
 
 function M.new_item(fields)
-  if type(fields) ~= "table" then
-    return nil, "fields must be a table"
-  end
+  if type(fields) ~= "table" then return nil, "fields must be a table" end
 
-  if type(fields.file) ~= "string" or fields.file == "" then
-    return nil, "missing required field: file"
-  end
+  if type(fields.file) ~= "string" or fields.file == "" then return nil, "missing required field: file" end
 
   local line = tonumber(fields.line)
-  if not line or line < 1 or line % 1 ~= 0 then
-    return nil, "missing required field: line"
-  end
+  if not line or line < 1 or line % 1 ~= 0 then return nil, "missing required field: line" end
 
-  if not is_severity(fields.severity) then
-    return nil, "missing or invalid required field: severity"
-  end
+  if not is_severity(fields.severity) then return nil, "missing or invalid required field: severity" end
 
-  if not is_status(fields.status) then
-    return nil, "missing or invalid required field: status"
-  end
+  if not is_status(fields.status) then return nil, "missing or invalid required field: status" end
 
   if type(fields.issue) ~= "string" or util.trim(fields.issue) == "" then
     return nil, "missing required field: issue"
@@ -85,9 +71,7 @@ function M.new_item(fields)
   end
 
   local line_ref = fields.line_ref
-  if line_ref ~= "old" then
-    line_ref = "new"
-  end
+  if line_ref ~= "old" then line_ref = "new" end
 
   return {
     id = fields.id,

@@ -99,9 +99,18 @@ show the exact CLI arguments.
 
 ## Development
 
-Plenary is only required for tests.
+The tests use Plenary. To reproduce the CI setup, install StyLua 2.4.1 and
+Luacheck 1.2.0 on your PATH and check out the same Plenary revision.
 
 ```sh
-git clone --depth 1 https://github.com/nvim-lua/plenary.nvim .deps/plenary.nvim
-make test
+git clone https://github.com/nvim-lua/plenary.nvim .deps/plenary.nvim
+git -C .deps/plenary.nvim checkout 74b06c6c75e4eeb3108ec01852001636d85a932b
+make check
 ```
+
+`make check` verifies formatting, runs Luacheck, and runs the tests without
+rewriting source files. Use `make format` to apply formatting, `make lint` for
+Luacheck alone, or `make test` for the headless suite. To reuse an existing
+Plenary checkout, pass `PLENARY_PATH=/path/to/plenary.nvim` to Make.
+
+CI runs the suite on Neovim 0.10.0 and the latest stable release.
