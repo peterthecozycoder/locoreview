@@ -16,13 +16,16 @@ describe("review commands", function()
     end
     vim.fn.delete(path)
   end)
-  it("registers six global review commands", function()
+  it("registers the global review commands", function()
     local names = {}
     for name in pairs(vim.api.nvim_get_commands({})) do
       if name:match("^Review") then table.insert(names, name) end
     end
     table.sort(names)
-    assert.are.same({ "ReviewAdd", "ReviewAgents", "ReviewList", "ReviewPR", "ReviewShow", "ReviewSinceLast" }, names)
+    assert.are.same(
+      { "ReviewAdd", "ReviewAgents", "ReviewList", "ReviewPR", "ReviewShow", "ReviewSinceLast", "ReviewToggleSigns" },
+      names
+    )
   end)
   it("closes the standalone popup and its poller with its owner without creating review data", function()
     vim.cmd("split")
@@ -56,6 +59,7 @@ describe("review commands", function()
   end)
   it("accepts a range on the same command", function()
     vim.cmd("2,4ReviewAdd")
+    assert.matches("README.md:2–4", vim.api.nvim_win_get_config(0).title[1][1], 1, true)
     vim.api.nvim_buf_set_lines(0, 0, 1, false, { "A range comment" })
     press("<C-s>")
     local item = require("locoreview.store").load(path)[1]

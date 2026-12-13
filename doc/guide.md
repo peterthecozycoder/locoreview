@@ -1,0 +1,298 @@
+# Using LocoReview in Neovim
+
+Review a Git diff, leave comments on code and pick up where you left off. You can do a complete review without configuring an agent.
+
+[Install](../README.md#install) · [First review](#your-first-review) · [Files and hunks](#move-through-a-diff) · [Comments](#work-with-comments) · [Agents](#work-with-an-agent) · [Settings](#configure-locoreview) · [Troubleshooting](#troubleshooting)
+
+## Your first review
+
+Start Neovim inside your Git repository. For this walkthrough, use a tracked file with a saved change.
+
+1. Run `:ReviewPR`. Press `F` and select the file you changed.
+2. Press `]c` to reach a hunk. Move to a changed line and press `c`.
+3. Write the issue above **Requested change (optional)**. Add a suggested fix below the heading if useful. Press **Ctrl-S** to save.
+4. Press `K` on that line to read the comment. Press `q` to return to the diff.
+5. Press `M` to mark the file reviewed and move to the next file needing review. Press `q` to close the diff.
+
+Your comment stays open after you mark the file reviewed. Use `:ReviewList` to find it again. When the issue is fixed, press `f` on the comment to resolve it.
+
+![A diff with two comments attached to lines of code](screenshots/diff.png)
+
+**Reading the shortcuts** — Keys are case-sensitive. Type `gr` as `g` then `r`. In pairs such as `[f` and `]f`, the first moves backward and the second moves forward. Use Normal mode unless a section says otherwise. Press `?` in any review view for local commands. In the diff, comment browser and run views, press **Tab** to switch between essentials and all commands. Scroll with `j` and `k`. Close help with `?`, `Esc` or `q`.
+
+## Choose what to review
+
+| I want to see… | Run |
+| --- | --- |
+| Staged and unstaged changes against HEAD | `:ReviewPR` |
+| My branch's commits since it diverged from `origin/main` | `:ReviewPR origin/main` |
+| Working tree changes since I marked each file | `:ReviewSinceLast` |
+| Committed branch changes since I marked each file | `:ReviewSinceLast origin/main` |
+
+Replace `origin/main` with your base branch. Both comparisons exclude untracked files. A branch comparison ends at HEAD, so use plain `:ReviewPR` to inspect uncommitted edits.
+
+## Move through a diff
+
+![Diff help showing navigation pairs and the Tab shortcut for all commands](screenshots/help.png)
+
+Bracket shortcuts wrap in both directions. Jumping to a hunk or comment opens its fold and keeps the file’s review mark.
+
+| Key | What happens |
+| --- | --- |
+| `F` | Pick any file in this diff, including binary files. The list shows paths, line counts, open comments and review status. |
+| `[f` / `]f` | Jump to the previous or next file header. From inside a patch, `[f` first lands on that file's header. |
+| `[u` / `]u` | Skip reviewed files and visit the previous or next **Unreviewed** or **Changed** file. |
+| `[c` / `]c` | Jump between hunks, the sections starting with `@@`. |
+| `[o` / `]o` | Visit each open thread, including several on the same line. The selected card moves closest to the code. |
+| `[r` / `]r` | Step through comments with agent replies ready for review, including replies on the same line. |
+| `gr` | Pick a reply ready for review and jump to its comment. A single match opens directly. |
+| `go` | Open the source at the cursor in a new tab. On a removed snapshot line, preview the saved version. |
+| `C` | Toggle compact cards. Only the focused card expands in compact mode. |
+| `R` | Refresh the diff after editing files. |
+| `q` | Close the review. Reopen the same comparison to resume. |
+
+### Track your progress
+
+Press `m` to mark a file reviewed. In the full diff, its patch folds by default. Press `m` on the reviewed header to undo the mark. Press `M` to mark and advance, or to advance past an already reviewed file.
+
+Press `S` to switch between the full diff and changes since your last review. Each view remembers your place.
+
+| File status | What you see after switching to changes since review |
+| --- | --- |
+| Unreviewed | The entire patch. This is what you see on your first pass. |
+| Reviewed | The file is hidden until it changes again. |
+| Changed | Only the edits since you marked it, including reversals that disappeared from the full diff. |
+
+For example, if you reviewed a timeout change from `1000` to `5000` and it later becomes `3000`, refresh with `R`. The full diff shows `1000 → 3000`. Changes since review shows `5000 → 3000`.
+
+In changes since review, both `m` and `M` remove the marked file from view and advance. All visible files need review, so the essentials page groups the mark keys and shows only the file header pair for file navigation. Both navigation pairs still work.
+
+To undo a mark, press `S` for the full diff, `F` to find the file, `m` on its header and `S` to return. If the file has left the full diff, its mark stays saved and there is no individual header to unmark.
+
+**All files reviewed** means your marks match. If you ignore whitespace, **No changes since last review** can also mean that only whitespace changed.
+
+**Starting over** — Run `:ReviewReset` from the diff to clear **all** marks and saved snapshots for this checkout, review file, branch and comparison. Confirm only if you want to reset the whole comparison. Comments are preserved.
+
+## Work with comments
+
+### From the diff
+
+| Key | What happens |
+| --- | --- |
+| `c` | Add a comment at the cursor. On a private snapshot, choose a nearby current line instead. |
+| `K` | Open all threads on this line, focused on the selected card. Read earlier replies or use the thread actions below. |
+| `L` | Browse comments across the repository. The browser remembers its Open or All filter. |
+| `e` | Edit a comment. |
+| `f` | Resolve an open comment or reopen a closed one. |
+| `d` | Delete a comment and its replies after confirmation. |
+| `r` | Reattach a displaced comment. Move to the **replacement line** first, then press `r` and choose the comment. |
+
+If several comments share a line, `e`, `f` and `d` let you choose which to change. The picker marks the focused card with `›`. Deletion asks you to confirm the ID and location and defaults to **no**. To keep the discussion history, resolve the comment with `f`.
+
+**Thread actions from the diff** — Press `K`, move to the reply you want and press `H` to request changes on that open thread or `A` to inspect its linked run. Press `q` to go back one screen. These actions also work in `:ReviewShow` and `:ReviewList`.
+
+### From a source file
+
+Use your configured Neovim leader key for `<leader>`. With the default Neovim leader, `<leader>ra` means backslash, then `r`, then `a`.
+
+| Default | Command | What happens |
+| --- | --- | --- |
+| `<leader>ra` | `:ReviewAdd` | Comment on the current line. In Visual mode, select several lines and use the same keys to comment on the range. |
+| `<leader>rv` | `:ReviewShow` | Read every thread on this line, including resolved comments. |
+| `<leader>rl` | `:ReviewList` | Browse repository comments. |
+| `<leader>rP` | `:ReviewPR` | Open the working tree diff. |
+| — | `:ReviewToggleSigns` | Show or hide source signs and report the new setting. |
+
+### In the comment editor
+
+The editor opens in Insert mode. Write the issue above **Requested change (optional)**. Leave the heading in place and type any suggested fix below it. The title shows the file, line or range, draft priority and status. New comments start **Open**.
+
+![Comment editor showing a high priority open comment and a suggested fix](screenshots/editor.png)
+
+| Key | Mode | What happens |
+| --- | --- | --- |
+| **Ctrl-S** | Insert or Normal | Save the comment and close the editor. |
+| **Ctrl-G** | Insert or Normal | Cycle priority through Low, Medium and High. |
+| **Ctrl-T** | Insert or Normal, existing comments only | Cycle status through Open, Resolved, Blocked and Won’t fix. |
+| **Ctrl-C** | Insert or Normal | Discard the draft, including any priority and status changes. |
+| **Esc** | Insert | Return to Normal mode and keep the draft open. |
+| `?` | Normal | Show the editor shortcuts on one page. Press `?` again to close help. |
+| `q` | Normal | Discard the draft. |
+
+While typing, `?` and `q` are ordinary text. To check a shortcut mid-sentence, press **Esc**, then `?`. Close help and press `i` to resume editing.
+
+If the issue is empty or saving fails, the editor keeps the draft, cursor, priority and status. Correct the problem and press **Ctrl-S** again. If another editor changed the same thread, copy any text you want to keep before cancelling, refreshing with `R` and reopening the comment.
+
+### In the comment browser
+
+The title shows where you are, which filter is active and how many comments are visible.
+
+- **One line** opens with `K` in the diff or `:ReviewShow` in source. It starts on **All**, including resolved threads. Changing the filter here lasts until you close the browser.
+- **Repository** opens with `L` in the diff or `:ReviewList` from any buffer in the checkout. It starts on **Open** and remembers your last filter.
+
+![Repository browser showing two open threads, their priorities, requested changes and the latest agent reply](screenshots/comments.png)
+
+| Key | What happens |
+| --- | --- |
+| `[o` / `]o` | Move backward or forward through the visible threads. Navigation wraps at both ends. |
+| `/` | Search the displayed text with Neovim search. |
+| `a` | Switch between **Open** and **All**. Use **All** to find a resolved comment. |
+| `Enter` | Visit the selected comment in source. If the line was removed, stay in the browser. |
+| `e` | Edit the comment, requested change, priority or status. |
+| `f` | Resolve an open comment or reopen a closed one. Reopening clears the assignment and keeps the history. |
+| `d` | Delete the selected comment and all its replies after confirmation. |
+| `R` | Reload the review and keep the selected thread if it still exists. |
+| `p` | Find a visible comment with your [configured picker](#configure-locoreview) and open its source. One match opens directly. Cancel to keep your place. |
+| `Q` | Send only the visible comments to Neovim’s quickfix list. |
+| `O` | Open the review Markdown file. |
+| `?` / `Tab` | Open help, then switch between essentials and all commands. |
+| `q` / `Esc` | Close the browser or the help panel above it. |
+
+**Change priority** with `e`, then **Ctrl-G** in the editor. Press **Ctrl-S** to save or **Ctrl-C** to discard. When resolving or deleting removes a thread from the list, the browser selects the next visible thread, then the previous one if you were at the end.
+
+#### Review a reply
+
+Each thread shows the original request followed by the newest reply and earlier attempts. Reply actions target the **Latest reply** even when your cursor is on an earlier attempt.
+
+| Key | What happens |
+| --- | --- |
+| `H` | Request changes. The handoff starts with just this open thread selected and includes the latest reply. |
+| `A` / `T` | Open the linked run or transcript. Press `q` to return to the thread. If local run history is missing, you can still read the saved reply. |
+| `D` | Visit the reported fix in the working tree. This can switch away from a branch comparison. |
+| `gl` | Choose among multiple saved locations. With one location, use `D`. |
+| `gA` | Compare two saved excerpts. Press `q` to return to the browser. |
+
+**Upgrading from the previous bindings** — For one release, `[c` and `]c` still navigate comments in the browser. In the diff they navigate hunks. Browser **Ctrl-G** and `S` now show reminders for editing priority and running `:ReviewToggleSigns`. Neither changes your data or settings.
+
+## Work with an agent
+
+Agents are optional. Install and sign in to the CLI you plan to use. **Running an agent can change files in your current checkout.** The included Codex command allows workspace writes without approval prompts, Cursor uses `--force --trust`, and Claude uses `acceptEdits`. Check the [configured commands](../lua/locoreview/config.lua) and review the prompt before starting a run.
+
+### Assign comments or request another pass
+
+Press `H` or click **H Assign** in the diff to open the checklist. The top pane shows the checkout, selection and agent details. The bottom pane previews the prompt. Opening the handoff never starts a run.
+
+![Handoff checklist with two selected comments, the checkout, agent access and the prompt preview](screenshots/handoff.png)
+
+**Which comments start checked?** The general checklist selects open comments attached to the current diff that have no active run and no reply ready for review. A previous assignment alone doesn’t exclude a comment.
+
+**For another pass**, open an unresolved thread with a reply and press `H`. From the diff, use `K` then `H`. Only that thread starts checked, and the prompt includes the latest reply. Press `i` to explain what remains.
+
+| Key | Pane | What happens |
+| --- | --- | --- |
+| `j` / `k` | Checklist | Move to the next or previous comment, skipping headings. |
+| `Space` | Checklist | Toggle one open comment, including one outside the diff, already running or ready for review. Reopen a closed comment with `f` in the browser first. |
+| `a` | Checklist | Select all eligible comments if any are unchecked. Otherwise clear only those eligible comments. |
+| `j` / `k` | Preview | Scroll through the wrapped prompt. |
+| `Tab` | Either | Switch between the checklist and preview. |
+| `i` | Either | Edit instructions. Cancelling the input keeps your previous instructions. |
+| `y` | Either | Copy the prompt and close the handoff. If copying fails, the selection stays open. |
+| **Ctrl-R** | Either | Run with the displayed agent, choose an agent or enter a command. |
+| `?` | Either | Show shortcuts and selection rules. Press `?` again to return to the same pane. |
+| `q` / `Esc` / **Ctrl-C** | Either | Cancel the handoff. |
+
+The **individual** count tells you how many selected comments fall outside the eligible group. For example, if two comments are eligible and you select a third that’s ready for review with **Space**, the title shows **3 of 3 selected · 1 individual**. Press `a` to leave only that third comment checked. Press `a` again to restore the other two.
+
+**Before you run**, check the selected count, working directory, prompt and access. With one configured agent, **Ctrl-R** starts it directly. With several, the chooser shows each agent’s access. With none, enter a command that reads the prompt from standard input. Custom commands have unknown access. Cancelling the chooser leaves the handoff open.
+
+If a selected thread already has an active run, the confirmation names the run and defaults to **no**. If someone changes the request or closes the thread before launch, return to the review, refresh with `R` and reopen the handoff.
+
+**Upgrading** — **Ctrl-S** still copies the prompt for one release. Use `y` in the handoff and **Ctrl-S** to save in the comment editor.
+
+### Monitor a run
+
+Run `:ReviewAgents`, press `A` in the diff or click **A Runs** to see all runs in this checkout. For the run linked to a reply, press `K` then `A` from the diff. The list shows active runs first, then runs with replies **ready for review**, then history. Closing Neovim leaves agents running.
+
+| Key | What happens |
+| --- | --- |
+| `Enter` in the list | Open live output for an active run or the report for an ended run. |
+| `Enter` on a report entry | Jump to that comment in the diff. Place the cursor on the comment ID, summary, files or checks. |
+| `c` | Choose a comment from the whole run, even in live output or a report without structured results. One available comment opens directly. |
+| `t` | Switch between report and transcript after a run ends. |
+| `r` | Open raw output from the report or switch between raw and formatted output. |
+| `R` | Refresh the list, report or output in place. |
+| `gR` | Prepare a retry for a failed, stopped or interrupted run. Review the previous instructions and remaining open threads in the handoff before launching. |
+| `s` | Stop a running agent if supported. Confirm with **Yes**. The default is **No**. |
+| `D` / `S` | Open the full working tree diff or working tree changes since last review. Both leave a branch comparison and use reported files to guide navigation. |
+| `?` | Show shortcuts for this screen. Press `Tab` for all commands. |
+| `q` / `Esc` | Return to the selected run in the list or, for a direct link, to the invoking thread or diff. Switching output modes adds no extra steps. |
+
+**Upgrading** — Retry moved from `R` to `gR`. Use `Enter` for the comment under the cursor and `c` to choose across the run.
+
+### Verify a fix
+
+**Ready for review** means the latest reply on an open comment comes from the assigned agent, the run finished and no run is active for that thread. Open, assigned and ready counts overlap. Read the outcome and check the code before resolving anything.
+
+1. In the diff, press `gr` or click the ready count. Choose a comment to see the latest reply. Press `K` for earlier attempts.
+2. Use the keys below to inspect the work. The working tree may also contain edits from other people or processes.
+3. Press `f` to resolve the issue. For another pass from the diff, press `K`, then `H`, then `i` to explain what remains.
+
+| Diff key | What happens |
+| --- | --- |
+| `D` | Open the full working tree diff. On a reply, visit the primary fix or first saved location. Without locations, use the reported files or the comment file. |
+| `gl` | Choose among multiple saved locations, including related changes and tests. With one location, use `D`. |
+| `gA` | Compare the latest saved primary fix with the original or an earlier attempt. Press `q` to close the comparison. |
+| `T` | Open the transcript for the latest reply. Press `q` to return directly to the diff. |
+
+Both `D` and `gl` can switch you from a branch comparison to the working tree. Cancelling the picker keeps your comparison. A location outside tracked hunks opens in source and leaves your diff intact. If the location is stale, inspect the saved reply with `K`. Reopen the branch with `:ReviewPR origin/main` or your chosen base.
+
+### Read saved code
+
+Both previews open in a read-only tab. Press `?` for help. Press `q` or **Esc** to close help, then again to return to the same place in the diff or comment browser.
+
+- **Compare attempts** with `gA` on a reply. The `---` header identifies the original or earlier attempt. The `+++` header identifies the latest saved primary fix. Each shows the file and line range. **Identical excerpts** means the saved text matches, even if the file or line numbers changed. With fewer than two excerpts, the current view stays open.
+- **Inspect a removed line** with `go` in **Since last review**. The preview shows the file as it was when you marked it reviewed. The top bar identifies the revision, path and selected line. When `go` opens a real source file, your usual Neovim keys apply.
+
+## Configure LocoReview
+
+With lazy.nvim, put the settings below in `opts`. With another plugin manager, pass the same table to `require("locoreview").setup()`.
+
+```lua
+{
+  "peterthecozycoder/locoreview",
+  opts = {
+    collapse_reviewed = false,
+    default_severity = "low",
+    keymaps = { pr = "<leader>rd" },
+  },
+}
+```
+
+| Setting | Default | Use it to… |
+| --- | --- | --- |
+| `review_file` | `"review.md"` | Choose a path relative to the repository root or an absolute path. |
+| `collapse_reviewed` | `true` | Set to `false` to keep reviewed patches expanded. |
+| `ignore_whitespace` | `false` | Hide whitespace-only changes in both diff views. |
+| `default_severity` / `default_author` | `"medium"` / unset | Set the priority and author for new comments. |
+| `keymaps` | `true` | Set to `false` to turn off global shortcuts, or override `add`, `add_range`, `show`, `list` and `pr`. Commands and local view shortcuts still work. |
+| `signs` | `{ enabled = true, priority = 20 }` | Control comment markers in source files. |
+| `picker` | `{ enabled = true, backend = "auto" }` | Configure `p`. Auto tries Telescope, fzf-lua, Snacks, then `vim.ui.select`. Force `telescope`, `fzf_lua` or `snacks`, or use `none` for `vim.ui.select`. Set `enabled = false` to disable `p`. |
+| `diff_only` / `base_branch` | `false` / automatic | Restrict source-file comments to lines changed in the committed branch diff against the chosen base. This setting does not choose the base for `:ReviewPR`. |
+| `agents` | Codex, Cursor, Claude | Replace the preset list with your own commands. |
+
+### Custom agents
+
+Each command runs from the repository root and reads the prompt from standard input. Supply the executable and each argument as separate strings. For example, if you have a CLI called `my-review-agent` that accepts `--stdin`, add the following entry to `opts`.
+
+```lua
+agents = {
+  { name = "Local agent", command = { "my-review-agent", "--stdin" } },
+},
+```
+
+The prompt includes the [expected response format](../lua/locoreview/replies.lua) for linking results to comments. To type a command each time instead, set `agents = {}`.
+
+### Where your review lives
+
+The review file contains comments, code excerpts, handoff instructions and agent replies. Inspect it before deciding whether to commit it or add it to `.gitignore`. Saved file snapshots, cursor positions and run logs live in Neovim's local state directory. Someone with a copy of the review file can read the discussion but may lack the local transcript.
+
+## Troubleshooting
+
+| What you see | What to try |
+| --- | --- |
+| No changes in the diff | Save the file and check `git status`. Check whether the file is untracked or the change is already committed. For committed work, supply a base branch. |
+| A comment disappeared after resolution | Press `a` in the comment browser to show All. |
+| **Needs reattachment** | In the diff, move to the replacement line and press `r`. |
+| **Original code changed** | Read the reply with `K`. Resolve with `f` if satisfied, or reattach with `r` on the new line. |
+| A transcript is unavailable | Check the run history in the original checkout. Use `K` for saved replies. |
+| Copy fails during handoff | Check Neovim's clipboard provider with `:checkhealth` or see `:help clipboard`. |

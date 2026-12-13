@@ -67,6 +67,56 @@ describe("fix locations", function()
     assert.are.equal("two", saved().anchor.selected[1])
   end)
 
+  it("returns to the browser after cancelling a fix picker or comparing excerpts", function()
+    agent("echo test > work.txt; echo fixed > moved.txt; git add moved.txt", {
+      { file = "moved.txt", start_line = 1, end_line = 1, role = "primary" },
+      { file = "work.txt", start_line = 1, end_line = 1, role = "test" },
+    })
+    local _, browser = require("locoreview.comment_view").open(ctx.review_file)
+    local cursor = api.nvim_win_get_cursor(browser)
+    vim.ui.select = function(_, _, cb) cb(nil) end
+    press("gl")
+    assert.is_false(pr.is_open())
+    assert.are.equal(browser, api.nvim_get_current_win())
+    press("gA")
+    assert.matches("+fixed", fixture.lines(), 1, true)
+    assert.is_true(vim.bo.readonly)
+    assert.is_false(vim.bo.modifiable)
+    press("?")
+    assert.matches("Earlier excerpt", fixture.lines(), 1, true)
+    press("q")
+    assert.matches("+fixed", fixture.lines(), 1, true)
+    press("<Esc>")
+    assert.are.equal(browser, api.nvim_get_current_win())
+    assert.are.same(cursor, api.nvim_win_get_cursor(browser))
+    vim.ui.select = function(list, _, cb) cb(list[2]) end
+    press("gl")
+    assert.is_false(api.nvim_win_is_valid(browser))
+    assert.are.equal("+test", api.nvim_get_current_line())
+  end)
+
+  it("labels both ranges even when a fix moves identical code", function()
+    local excerpt = anchor.capture({ "one", "two" }, 1, 2)
+    require("locoreview.fix_view").compare({
+      file = "old.txt",
+      line = 4,
+      anchor = excerpt,
+      replies = {
+        {
+          agent = "Demo",
+          run = 2,
+          status = "finished",
+          locations = { { file = "new.txt", start_line = 7, role = "primary", anchor = excerpt } },
+        },
+      },
+    })
+    assert.are.same(
+      { "--- Original · old.txt:4-5", "+++ Demo #2 · new.txt:7-8", "Identical excerpts" },
+      api.nvim_buf_get_lines(0, 0, -1, false)
+    )
+    press("q")
+  end)
+
   it("infers an exact replacement hunk for older agents and compares successive fixes", function()
     agent("echo fixed > work.txt")
     local first = saved().replies[1].locations[1]
@@ -83,6 +133,31 @@ describe("fix locations", function()
     vim.cmd("tabclose")
   end)
 
+  it("keeps the branch comparison for a single-location picker and a stale fix", function()
+    local git = require("tests.helpers").git
+    git("tag", "base")
+    git("commit", "-qam", "two")
+    agent("echo fixed > work.txt", {
+      { file = "work.txt", start_line = 1, end_line = 1, role = "primary" },
+    })
+    pr.open("base")
+    press("gr")
+    local cursor = api.nvim_win_get_cursor(0)
+    press("gl")
+    assert.matches("base...HEAD", vim.wo.winbar, 1, true)
+    assert.are.same(cursor, api.nvim_win_get_cursor(0))
+    vim.fn.delete("work.txt")
+    press("D")
+    assert.matches("base...HEAD", vim.wo.winbar, 1, true)
+    assert.are.same(cursor, api.nvim_win_get_cursor(0))
+    vim.fn.writefile({ "fixed" }, "work.txt")
+    press("D")
+    assert.matches("Working tree", vim.wo.winbar, 1, true)
+    assert.are.equal("+fixed", api.nvim_get_current_line())
+    pr.open("base")
+    assert.are.same(cursor, api.nvim_win_get_cursor(0))
+  end)
+
   it("cycles ready comments sharing one row in both directions", function()
     assert(runs.launch(ctx, fixture.emit("Done"), fixture.ids))
     fixture.wait_until(function() return #runs.registry(ctx).runs == 0 end)
@@ -94,6 +169,7 @@ describe("fix locations", function()
     end
     front("]r", "RV-0001")
     front("]r", "RV-0002")
+    front("R", "RV-0002")
     front("[r", "RV-0001")
     front("[r", "RV-0002")
   end)

@@ -1,5 +1,6 @@
 local M = {}
 local replies = require("locoreview.replies")
+local statuses = require("locoreview.ui").statuses
 
 -- Virtual lines ignore 'wrap'. Measure terminal cells so borders also align
 -- for wide characters, and expand tabs before computing the padding.
@@ -10,7 +11,7 @@ function M.append(lines, item, width, assignment, compact)
     local summary = reply and reply.summary or item.issue
     local text = ("  ▸ %s · %s · %s%s%s · %s"):format(
       item.id,
-      item.status,
+      statuses[item.status],
       item.severity,
       outcome,
       assignment or "",
@@ -56,7 +57,7 @@ function M.append(lines, item, width, assignment, compact)
     end
   end
   table.insert(lines, { { "  ╭" .. string.rep("─", inner + 2) .. "╮", "Comment" } })
-  body(item.id .. " · " .. item.status .. " · " .. item.severity .. (assignment or ""), "DiagnosticInfo")
+  body(item.id .. " · " .. statuses[item.status] .. " · " .. item.severity .. (assignment or ""), "DiagnosticInfo")
   if item.status == "open" or item.status == "blocked" then
     body(item.issue, "Normal")
     if item.requested_change ~= "" then body("Requested change: " .. item.requested_change, "Normal") end
@@ -72,12 +73,8 @@ function M.append(lines, item, width, assignment, compact)
     for i, line in ipairs(replies.lines(item.replies[count])) do
       body(line, i == 1 and "DiagnosticInfo" or "Normal")
     end
-    local earlier = count > 1 and (" · K Earlier attempts (%d)"):format(count - 1) or ""
-    local hint = item.replies[count].outcome and "T Transcript" or "T Open transcript"
-    if item.replies[count].locations then body("gl Fix locations · gA Compare attempts", "DiagnosticInfo") end
-    body(hint .. earlier, "Comment")
-    local action = item.status == "open" and "f Resolve · H Send back · " or ""
-    body(action .. "D Checkout diff · A Run", "DiagnosticInfo")
+    body("K Thread and actions", "DiagnosticInfo")
+    if item.status == "open" then body("K then H to request changes", "Comment") end
   end
   table.insert(lines, { { "  ╰" .. string.rep("─", inner + 2) .. "╯", "Comment" } })
 end

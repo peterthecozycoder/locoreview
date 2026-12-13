@@ -43,7 +43,7 @@ describe("PR review", function()
     local owner = vim.api.nvim_get_current_win()
     local hint = vim.api.nvim_eval_statusline(vim.wo[owner].winbar, { winid = owner, use_winbar = true })
     assert.matches("? Commands", hint.str, 1, true)
-    assert.matches("H Agent handoff", hint.str, 1, true)
+    assert.matches("H Assign", hint.str, 1, true)
     vim.api.nvim_win_set_cursor(owner, { 4, 0 })
     press("?")
     local panel = vim.api.nvim_get_current_win()
@@ -56,19 +56,24 @@ describe("PR review", function()
     local text = table.concat(lines, "\n")
     for _, action in ipairs({
       "Add comment",
-      "Manage comments",
-      "Agent handoff",
-      "Reattach",
-      "Open source",
-      "Next hunk",
-      ":ReviewReset",
-      "Full diff / since last review",
-      "Mark file reviewed or undo mark",
+      "View threads on this line",
+      "Assign comments to an agent",
+      "Open source at cursor",
+      "[c / ]c",
+      "Previous / next hunk",
+      "Show changes since last review",
+      "Toggle file reviewed",
       "Close review",
     }) do
       assert.matches(action, text, 1, true)
     end
-    assert.is_true(cfg.height >= #lines)
+    assert.is_nil(text:find(":ReviewReset"))
+    press("<Tab>")
+    local all = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+    assert.matches(":ReviewReset", all, 1, true)
+    assert.matches("Reattach", all, 1, true)
+    press("<Tab>")
+    assert.are.same(lines, vim.api.nvim_buf_get_lines(0, 0, -1, false))
     press("?")
     assert.is_false(vim.api.nvim_win_is_valid(panel))
     assert.are.equal(owner, vim.api.nvim_get_current_win())
@@ -130,7 +135,7 @@ describe("PR review", function()
     assert.are.equal(4, vim.fn.line("."))
     assert.are.same(original, vim.fn.readfile(path))
   end)
-  it("wraps by open card row, including displaced comments, and preserves hunk keys", function()
+  it("wraps by open thread, including displaced comments, and preserves hunk keys", function()
     save_comments({
       { issue = "First" },
       { issue = "Same line" },
@@ -141,6 +146,11 @@ describe("PR review", function()
     assert.are.equal(2, vim.fn.line("."))
     press("]o")
     assert.are.equal(4, vim.fn.line("."))
+    press("]o")
+    assert.are.equal(4, vim.fn.line("."))
+    press("K")
+    assert.matches("RV-0002", vim.api.nvim_get_current_line(), 1, true)
+    press("q")
     press("]o")
     assert.matches("Needs reattachment", vim.api.nvim_get_current_line())
     press("]o")
@@ -163,7 +173,7 @@ describe("PR review", function()
     assert.are.equal("2   │ ", numbers[3])
     assert.are.equal("  2 │ ", numbers[4])
   end)
-  it("copies all or selected IDs in diff order and returns to the same cursor", function()
+  it("copies only selected open IDs in diff order and keeps the old copy alias", function()
     clipboard_file = vim.fn.tempname()
     local copy, paste = { "tee", clipboard_file }, { "cat", clipboard_file }
     vim.g.clipboard = {
@@ -178,10 +188,10 @@ describe("PR review", function()
       vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(sequence, true, false, true), "mx", false)
     end
     save_comments({
-      { file = "absent.lua", issue = "Needs reattachment", status = "blocked" },
+      { file = "absent.lua", issue = "Needs reattachment" },
       { issue = "Range\nMore details", end_line = 3 },
       { file = "old.lua", line_ref = "old", issue = "Check removal", status = "fixed" },
-      { file = "README.md", line = 1, issue = "Outside this diff", status = "wontfix" },
+      { file = "README.md", line = 1, issue = "Outside this diff" },
     })
     local saved = vim.fn.readfile(path)
     local owner = vim.api.nvim_get_current_win()
@@ -190,29 +200,27 @@ describe("PR review", function()
     local panel = vim.api.nvim_get_current_win()
     assert.are.equal(owner, vim.api.nvim_win_get_config(panel).win)
     assert.matches("1 of 4 selected", vim.api.nvim_win_get_config(panel).title[1][1])
-    assert.matches("[ ] RV-0003  L2 (old)  fixed", vim.api.nvim_get_current_line(), 1, true)
-    keys("<Tab>")
+    assert.matches("RV-0003  L2 (old)  Resolved", vim.api.nvim_get_current_line(), 1, true)
+    keys("<Space><Tab>")
     local initial = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
     assert.matches("Please review RV-0002 in", initial, 1, true)
-    keys("<Tab>a<C-s>")
-    local full = vim.fn.getreg("+")
-    assert.matches("RV-0003, RV-0002, RV-0001, RV-0004", full, 1, true)
-    assert.matches(path, full, 1, true)
+    keys("y")
+    assert.are.equal(initial, vim.fn.getreg("+"))
     assert.are.equal(owner, vim.api.nvim_get_current_win())
     assert.are.same({ 4, 2 }, vim.api.nvim_win_get_cursor(owner))
 
-    keys("Haa<C-s>") -- An empty selection keeps the picker open and the clipboard intact.
+    keys("Hay")
     assert.are_not.equal(owner, vim.api.nvim_get_current_win())
-    assert.are.equal(full, vim.fn.getreg("+"))
-    keys("a<Space>j")
-    assert.matches("[x] RV-0002  L2–3", vim.api.nvim_get_current_line(), 1, true)
-    keys("j<Space>k<Tab>")
+    assert.are.equal(initial, vim.fn.getreg("+"))
+    keys("ajj<Space>j<Space>a")
+    assert.matches("2 of 4 selected · 2 individual", vim.api.nvim_win_get_config(0).title[1][1], 1, true)
+    keys("a<Tab>")
     local preview = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-    keys("<C-s>")
+    keys("<Tab><C-s>")
     local partial = vim.fn.getreg("+")
     assert.are.equal(preview, partial)
-    assert.matches("RV-0002, RV-0004", partial, 1, true)
-    assert.is_nil(partial:find("RV-0001", 1, true))
+    assert.matches("RV-0002, RV-0001, RV-0004", partial, 1, true)
+    assert.matches(path, partial, 1, true)
     assert.is_nil(partial:find("RV-0003", 1, true))
     for _, cancel in ipairs({ "<C-c>", "q", "<Esc>" }) do
       keys("H")
@@ -286,6 +294,50 @@ describe("PR review", function()
       local _, count = cards_at(5):gsub(issue, "")
       assert.are.equal(1, count, issue)
     end
+  end)
+  it("expands only the focused thread and identifies it before deleting a stacked comment", function()
+    save_comments({ { issue = "First" }, { issue = "Second" } })
+    press("C")
+    press("]o")
+    press("]o")
+    assert.matches("▸ RV-0001", cards_at(4), 1, true)
+    assert.is_nil(cards_at(4):find("▸ RV-0002", 1, true))
+    local original = vim.ui.select
+    local label
+    vim.ui.select = function(items, opts, callback)
+      if opts.prompt == "Choose comment" then
+        label = opts.format_item(items[2])
+        callback(items[2])
+      else
+        callback("yes")
+      end
+    end
+    press("d")
+    vim.ui.select = original
+    assert.matches("› RV-0002 · Second", label, 1, true)
+    local items = require("locoreview.store").load(path)
+    assert.are.equal(1, #items)
+    assert.are.equal("First", items[1].issue)
+  end)
+  it("deletes a diff comment only after confirmation", function()
+    save_comments({ { issue = "Review this" } })
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    local original = vim.ui.select
+    local function respond(choice)
+      vim.ui.select = function(options, opts, callback)
+        assert.are.equal("no", options[1])
+        assert.matches("RV-0001", opts.prompt, 1, true)
+        assert.matches("new.lua:2", opts.prompt, 1, true)
+        callback(choice)
+      end
+      press("d")
+      vim.ui.select = original
+    end
+    respond(nil)
+    assert.are.equal(1, #require("locoreview.store").load(path))
+    respond("yes")
+    assert.are.equal(0, #require("locoreview.store").load(path))
+    assert.are.equal("", cards_at(4))
   end)
   it("resolves from inside a range and collapses its body", function()
     table.insert(files[1].hunks[1].lines, { type = "add", text = "+next", new_line = 3 })
@@ -417,6 +469,25 @@ describe("file review controls", function()
     fs.write("image", "updated\0data")
     press("R")
     assert.are.equal(-1, vim.fn.foldclosed(1))
+  end)
+
+  it("wraps file headers and opens reviewed folds for hunk and thread jumps", function()
+    press("[f")
+    local last = vim.fn.line(".")
+    assert.matches("work.txt", vim.api.nvim_get_current_line())
+    press("]f")
+    assert.are.equal(1, vim.fn.line("."))
+    press("[f")
+    press("m")
+    assert.are.equal(last, vim.fn.foldclosed(last))
+    press("]c")
+    assert.matches("@@", vim.api.nvim_get_current_line())
+    assert.are.equal(-1, vim.fn.foldclosed("."))
+    press("R")
+    press("]o")
+    assert.are.equal("+two", vim.api.nvim_get_current_line())
+    assert.are.equal(-1, vim.fn.foldclosed("."))
+    assert.matches("1/3 reviewed", vim.wo.winbar)
   end)
 
   it("tracks metadata sections, wraps outstanding navigation and leaves open comments untouched", function()

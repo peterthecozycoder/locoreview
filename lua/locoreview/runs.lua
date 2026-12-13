@@ -295,6 +295,25 @@ local function start_worker(ctx, dir, command)
   error("Background worker did not acknowledge startup")
 end
 
+-- A concurrent assignment is handled by overlap confirmation. A changed
+-- request or location needs a new review of the checklist.
+local function same_request(before, current)
+  for _, key in ipairs({
+    "thread",
+    "file",
+    "line",
+    "end_line",
+    "line_ref",
+    "anchor",
+    "severity",
+    "issue",
+    "requested_change",
+  }) do
+    if not vim.deep_equal(before[key], current[key]) then return false end
+  end
+  return true
+end
+
 function M.launch(ctx, agent, ids, confirmed, options)
   if not ctx then return nil, "Open a Git checkout to launch an agent" end
   if #ids == 0 then return nil, "Select at least one comment to run" end
@@ -317,9 +336,20 @@ function M.launch(ctx, agent, ids, confirmed, options)
       local now = require("locoreview.util").now_utc()
       for _, item in ipairs(items) do
         if selected[item.id] then
-          local expected = options and options.threads and options.threads[item.id]
-          if expected and expected ~= item.thread then
+          local thread = options and options.threads and options.threads[item.id]
+          if thread and thread ~= item.thread then
             return nil, "A selected comment was replaced. Reopen the handoff to refresh it."
+          end
+          local expected = options and options.requests and options.requests[item.id]
+          if expected and not same_request(expected, item) then
+            return nil, item.id .. " changed or was replaced. Refresh the review and reopen the handoff."
+          end
+          if item.status ~= "open" then
+            return nil, item.id .. " is no longer open. Reopen the handoff to refresh it."
+          end
+          local previous = options and options.previous and options.previous[item.id]
+          if previous and not vim.deep_equal(previous, replies.latest(item)) then
+            return nil, item.id .. " has a different reply. Reopen the handoff to review it."
           end
           item.thread = item.thread or uid .. "-" .. item.id
           table.insert(comments, { id = item.id, file = item.file, thread = item.thread })

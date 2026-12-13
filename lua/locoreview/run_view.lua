@@ -94,11 +94,18 @@ local function groups(ctx, records)
   return buckets
 end
 
-function M.open(owner, ctx, selected_id, transcript_open, standalone)
+function M.open(owner, ctx, selected_id, transcript_open, standalone, close_browser)
+  if transcript_open then
+    local dir = runs.directory(ctx, selected_id)
+    if vim.fn.filereadable(dir .. "/output.log") == 0 and vim.fn.filereadable(dir .. "/transcript.log") == 0 then
+      return ui.notify("Transcript unavailable · missing local log")
+    end
+  end
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   local win, detail, offset, row_ids, registry_text
   local decoder, raw, hunk, report_rows
+  local list_view, output_path
   local has_active = false
   local review_stamp, buckets
   local records, previews = {}, {}
@@ -107,29 +114,42 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
     if detail then return detail end
     if win and row_ids then return by_id[row_ids[api.nvim_win_get_cursor(win)[1]]] end
   end
+  local function can_retry(run) return retryable(run) and run.review_file == ctx.review_file end
+  local function can_stop(run) return run and run.status == "running" and run.can_stop end
+  local function screen()
+    if not detail then return "Agent runs" end
+    if report_rows then return "Agent report" end
+    if raw then return "Raw output" end
+    return runs.is_active(detail) and "Live output" or "Transcript"
+  end
+  local function footer(width)
+    local run = selected_run()
+    local parts = { "? Help", (detail or selected_id) and "q Back" or "q Close" }
+    local function add(label)
+      if vim.fn.strdisplaywidth(table.concat(parts, " · ") .. " · " .. label) + 2 <= width then
+        table.insert(parts, #parts - 1, label)
+      end
+    end
+    if not detail then
+      add("Enter Open run")
+    elseif report_rows then
+      add("Enter Jump to comment")
+    end
+    if can_stop(run) then add("s Stop") end
+    if can_retry(run) then add("gR Retry") end
+    if detail and not runs.is_active(detail) then add(report_rows and "t Transcript" or "t Report") end
+    if detail then add(raw and "r Formatted" or "r Raw") end
+    add("R Refresh")
+    add("D Working tree")
+    return " " .. table.concat(parts, " · ") .. " "
+  end
   local function layout()
     local width = api.nvim_win_get_width(owner)
     local height = api.nvim_win_get_height(owner) - vim.fn.getwininfo(owner)[1].winbar
     local w, h = math.max(1, math.min(100, width - 4)), math.max(1, math.min(26, height - 4))
-    local run = selected_run()
-    local action = ""
-    if run and run.status == "running" and run.can_stop then
-      action = "s stop · "
-    elseif retryable(run) and run.review_file == ctx.review_file then
-      action = "R retry · "
-    end
-    local title, footer =
-      " Agent runs ",
-      " " .. action .. "c comments · Enter open · D checkout diff · S since review (checkout) · q close "
+    local title = " Agent runs "
     if detail then
       title = (" %s #%d · %s · %s "):format(detail.agent, detail.id, detail.status, detail.detail or duration(detail))
-      local toggle = runs.is_active(detail) and "" or (report_rows and "t transcript · " or "t report · ")
-      footer = " "
-        .. action
-        .. toggle
-        .. "r "
-        .. (raw and "formatted" or "raw")
-        .. " · c comments · D checkout diff · S since review (checkout) · q back "
     end
     return {
       relative = "win",
@@ -142,7 +162,7 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
       col = math.max(0, math.floor((width - w) / 2) - 1),
       title = title,
       title_pos = "center",
-      footer = footer,
+      footer = footer(w),
       footer_pos = "left",
     }
   end
@@ -174,20 +194,21 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
       review_stamp = stamp
     end
     local current = api.nvim_win_get_cursor(win)[1]
+    local preview_row = row_ids and row_ids[current] and row_ids[current] == row_ids[current - 1]
+    if list_view then preview_row = list_view.preview end
     selected = selected or (row_ids and row_ids[current])
     local lines, target = {}, 1
     row_ids = {}
     for i, bucket in ipairs(buckets) do
       for _, entry in ipairs(bucket) do
         local run = entry.run
-        local group = ({ "Active", "Awaiting review", "History" })[i]
+        local group = ({ "Active", entry.pending .. " ready for review", "History" })[i]
         local ids = {}
         for _, c in ipairs(run.comments) do
           table.insert(ids, c.id)
         end
         local count = #reported(run)
         lines[#lines + 1] = ("#%-4d %s · %s · %s"):format(run.id, run.agent, run.status, group)
-          .. (entry.pending > 0 and (" · %d pending"):format(entry.pending) or "")
           .. (count > 0 and (" · %d reported file%s"):format(count, count == 1 and "" or "s") or "")
           .. " · "
           .. duration(run)
@@ -201,13 +222,20 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
         if previews[run.id] ~= "" then
           table.insert(lines, "      " .. previews[run.id])
           row_ids[#lines] = run.id
-          if run.id == selected and current == #lines then target = #lines end
+          if run.id == selected and preview_row then target = #lines end
         end
       end
     end
     if #lines == 0 then lines = { "No agent runs in this checkout yet." } end
     set_lines(0, lines)
     api.nvim_win_set_cursor(win, { target, 0 })
+    if list_view then
+      local view = list_view.view
+      view.topline = math.max(1, view.topline + target - view.lnum)
+      view.lnum = target
+      vim.fn.winrestview(view)
+      list_view = nil
+    end
     api.nvim_win_set_config(win, layout())
   end
   local function show_report()
@@ -247,9 +275,10 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
     if report_rows then return end
     local dir = runs.directory(ctx, detail.id)
     detail = runs.record(dir) or detail
-    local data, at_end = transcript.read(dir .. "/output.log", offset, 256 * 1024)
+    local data, at_end = transcript.read(output_path, offset, 256 * 1024)
     offset = offset + #data
-    local output = raw and data or transcript.feed(decoder, data, at_end and not runs.is_active(detail))
+    local output = (raw or output_path == dir .. "/transcript.log") and data
+      or transcript.feed(decoder, data, at_end and not runs.is_active(detail))
     if output ~= "" then
       local last = api.nvim_buf_line_count(buf)
       local follow = api.nvim_win_get_cursor(win)[1] == last
@@ -273,8 +302,12 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
   local function close()
     if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
   end
+  local function leave_for_diff()
+    close()
+    if close_browser then close_browser() end
+  end
   local function back()
-    if not detail then return close() end
+    if selected_id or not detail then return close() end
     local selected = detail.id
     detail, report_rows = nil, nil
     api.nvim_buf_clear_namespace(buf, ns, 0, -1)
@@ -282,14 +315,17 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
     api.nvim_win_set_config(win, layout())
     render_list(selected)
   end
-  local opts = { buffer = buf, silent = true, nowait = true }
-  for _, key in ipairs({ "q", "<Esc>" }) do
-    vim.keymap.set("n", key, back, opts)
-  end
-  local function open_output()
-    report_rows = nil
-    offset, decoder, hunk = 0, transcript.new(), false
+  local function open_output(as_raw)
     local dir = runs.directory(ctx, detail.id)
+    local path = dir .. "/output.log"
+    if not runs.is_active(detail) and vim.fn.filereadable(path) == 0 then
+      path = dir .. "/transcript.log"
+      if as_raw or vim.fn.filereadable(path) == 0 then
+        return ui.notify((as_raw and "Raw output" or "Transcript") .. " unavailable · missing local log")
+      end
+    end
+    report_rows, raw, output_path = nil, as_raw, path
+    offset, decoder, hunk = 0, transcript.new(), false
     api.nvim_buf_clear_namespace(buf, ns, 0, -1)
     vim.wo[win].wrap = true
     local lines = { "Started " .. os.date("%Y-%m-%d %H:%M:%S %Z", detail.started), "", "Handoff", "" }
@@ -299,44 +335,72 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
     api.nvim_win_set_cursor(win, { #lines, 0 })
     render_detail()
   end
-  vim.keymap.set("n", "<CR>", function()
-    if detail then return end
-    local id = row_ids[api.nvim_win_get_cursor(win)[1]]
-    if not id then return end
-    detail = runs.record(runs.directory(ctx, id))
+  local function help(labels, all)
+    local run = selected_run()
+    local rows = {}
+    local function add(key, display, label) table.insert(rows, { display or key, label or labels[key] }) end
+    if not detail then
+      add("<CR>", "Enter", "Open live output or report")
+    elseif report_rows then
+      add("<CR>", "Enter")
+    end
     if detail then
-      raw = false
-      if runs.is_active(detail) then
-        open_output()
-      else
-        show_report()
+      if not runs.is_active(detail) then
+        add("t", nil, report_rows and "Open transcript" or "Open report")
+      elseif all then
+        add("t")
       end
+      add("r", nil, raw and "Show formatted output" or "Show raw output")
     end
-  end, opts)
-  local function review_action(run, target, retry)
-    local pr = require("locoreview.pr_view")
-    if standalone then
-      close()
-      if not pr.open(ctx.base) then return end
-    end
-    if retry then return pr.retry(run, close) end
-    pr.jump_to_run(run, close, target)
+    if all then add("c") end
+    if all or can_stop(run) then add("s") end
+    if all or can_retry(run) then add("gR") end
+    add("R")
+    add("D")
+    add("S")
+    add("q", "q / Esc", detail and not selected_id and "Return to run list" or "Return to caller")
+    return rows
   end
-  vim.keymap.set("n", "c", function()
+  local map = require("locoreview.help").attach(win, function() return screen() .. " commands" end, help)
+  map("q", back, "Go back")
+  map("<Esc>", back, "Go back")
+  local function review_action(target, retry)
     local id = detail and detail.id or row_ids[api.nvim_win_get_cursor(win)[1]]
     if not id then return end
     local run = runs.record(runs.directory(ctx, id))
     if not run or run.review_file ~= ctx.review_file then return ui.notify("Run unavailable in this review file") end
-    local target = report_rows and report_rows[api.nvim_win_get_cursor(win)[1]]
-    review_action(run, target)
-  end, opts)
-  vim.keymap.set("n", "R", function()
-    local run = selected_run()
-    if not retryable(run) then return ui.notify("Retry a failed, stopped or interrupted run") end
-    if run.review_file ~= ctx.review_file then return ui.notify("Run unavailable in this review file") end
-    review_action(run, nil, true)
-  end, opts)
-  vim.keymap.set("n", "s", function()
+    local pr = require("locoreview.pr_view")
+    if retry then
+      if not retryable(run) then return ui.notify("Retry a failed, stopped or interrupted run") end
+      if standalone then
+        close()
+        if not pr.open(ctx.base) then return end
+      end
+      return pr.retry(run, close)
+    end
+    pr.jump_to_run(run, leave_for_diff, target, standalone and ctx or nil)
+  end
+  map("<CR>", function()
+    local row = api.nvim_win_get_cursor(win)[1]
+    if detail then
+      if not report_rows then return end
+      if not report_rows[row] then return ui.notify("Select a report entry to jump to its comment") end
+      return review_action(report_rows[row])
+    end
+    local id = row_ids[row]
+    if not id then return ui.notify("No run selected") end
+    detail = runs.record(runs.directory(ctx, id))
+    if not detail then return ui.notify("Run unavailable in this checkout") end
+    list_view = { view = vim.fn.winsaveview(), preview = row_ids[row - 1] == id }
+    if runs.is_active(detail) then
+      open_output(false)
+    else
+      show_report()
+    end
+  end, "Jump to comment")
+  map("c", function() review_action() end, "Choose run comment")
+  map("gR", function() review_action(nil, true) end, "Prepare retry for failed, stopped or interrupted run")
+  map("s", function()
     local id = detail and detail.id or row_ids[api.nvim_win_get_cursor(win)[1]]
     if not id then return end
     local run, err = runs.record(runs.directory(ctx, id))
@@ -354,30 +418,27 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
         render_list(id)
       end
     end)
-  end, opts)
-  vim.keymap.set("n", "t", function()
-    if not detail or runs.is_active(detail) then return end
+  end, "Stop running agent if supported")
+  map("t", function()
+    if not detail then return end
+    if runs.is_active(detail) then return ui.notify("Report available when the run ends") end
     if report_rows then
-      open_output()
+      open_output(false)
     else
       show_report()
     end
-  end, opts)
-  vim.keymap.set("n", "r", function()
-    if detail then
-      raw = not raw
-      open_output()
-    end
-  end, opts)
+  end, "Switch report and transcript after run ends")
+  map("r", function()
+    if detail then open_output(not raw) end
+  end, "Toggle raw and formatted output")
   local function checkout(incremental)
     local run = selected_run()
     local hints = run and reported(run) or {}
-    close()
-    if ctx.base then ui.notify("Switching to the working tree for uncommitted agent edits") end
-    require("locoreview.pr_view").open(nil, incremental, hints)
+    leave_for_diff()
+    require("locoreview.pr_view").working_tree(incremental, hints)
   end
-  vim.keymap.set("n", "D", function() checkout(false) end, opts)
-  vim.keymap.set("n", "S", function() checkout(true) end, opts)
+  map("D", function() checkout(false) end, "Full working tree diff")
+  map("S", function() checkout(true) end, "Working tree since last review")
   local function reconcile()
     if not standalone then return end
     local registry, err = runs.registry(ctx)
@@ -386,11 +447,34 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone)
     end
     if not registry then ui.notify(err, vim.log.levels.WARN) end
   end
+  map("R", function()
+    reconcile()
+    if not detail then
+      registry_text = nil
+      return render_list()
+    end
+    local record = runs.record(runs.directory(ctx, detail.id))
+    if not record then return ui.notify("Run unavailable in this checkout") end
+    detail = record
+    if report_rows then
+      local view = vim.fn.winsaveview()
+      show_report()
+      vim.fn.winrestview(view)
+    else
+      render_detail()
+    end
+  end, "Refresh")
   reconcile()
   render_list(selected_id)
-  if transcript_open then
+  if selected_id then
     detail = runs.record(runs.directory(ctx, selected_id))
-    if detail then open_output() end
+    if detail then
+      if transcript_open or runs.is_active(detail) then
+        open_output(false)
+      else
+        show_report()
+      end
+    end
   end
   local timer = vim.fn.timer_start(750, function()
     if not api.nvim_win_is_valid(win) or api.nvim_win_get_tabpage(win) ~= api.nvim_get_current_tabpage() then return end

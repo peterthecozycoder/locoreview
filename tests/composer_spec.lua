@@ -19,6 +19,60 @@ describe("comment editor", function()
       end
     )
   end
+  local function keys(sequence)
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(sequence, true, false, true), "mx", false)
+  end
+  local function title() return vim.api.nvim_win_get_config(win).title[1][1] end
+  local function help_text()
+    press("?")
+    local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+    assert.is_nil(vim.api.nvim_win_get_config(0).footer[1][1]:find("Tab"))
+    press("<Esc>")
+    return text
+  end
+  it("keeps q and ? literal in Insert mode and returns from help to the same draft", function()
+    open()
+    keys("iquery? <C-g>q<Esc>")
+    assert.are.equal("query? q", vim.api.nvim_get_current_line())
+    assert.matches("High priority · Open", title(), 1, true)
+    local cursor = vim.api.nvim_win_get_cursor(win)
+    local text = help_text()
+    assert.matches("Ctrl-S", text, 1, true)
+    assert.matches("Ctrl-G", text, 1, true)
+    assert.is_nil(text:find("Ctrl-T", 1, true))
+    assert.are.equal(win, vim.api.nvim_get_current_win())
+    assert.are.same(cursor, vim.api.nvim_win_get_cursor(win))
+    assert.are.equal("query? q", vim.api.nvim_get_current_line())
+    press("q")
+    assert.is_nil(submitted)
+    assert.is_false(vim.api.nvim_win_is_valid(win))
+  end)
+  it("keeps draft fields and the essential keys visible on narrow screens", function()
+    open({
+      file = string.rep("長", 70) .. ".lua",
+      line = 5,
+      end_line = 9,
+      id = "RV-0001",
+      issue = "Problem",
+      status = "open",
+    })
+    local columns = vim.o.columns
+    vim.o.columns = 60
+    vim.api.nvim_exec_autocmds("VimResized", {})
+    press("<C-t>")
+    local cfg = vim.api.nvim_win_get_config(win)
+    vim.o.columns = columns
+    assert.is_true(cfg.width <= 58)
+    assert.is_true(vim.fn.strdisplaywidth(cfg.title[1][1]) <= cfg.width)
+    assert.matches("5–9", cfg.title[1][1], 1, true)
+    assert.matches("Medium priority · Resolved", cfg.title[1][1], 1, true)
+    local footer = cfg.footer[1][1]
+    assert.is_true(vim.fn.strdisplaywidth(footer) <= cfg.width)
+    for _, key in ipairs({ "Ctrl-S", "Ctrl-C", "? Help" }) do
+      assert.matches(key, footer, 1, true)
+    end
+    assert.matches("Ctrl-T", help_text(), 1, true)
+  end)
   it("saves a multiline comment with no required suggestion", function()
     open()
     vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "First paragraph", "", "Second paragraph" })
@@ -57,9 +111,21 @@ describe("comment editor", function()
     assert.is_true(vim.api.nvim_win_is_valid(win))
   end)
   it("retains the draft when persistence fails", function()
-    open({ issue = "Keep me" }, function() return false end)
+    local attempts = 0
+    open({ id = "RV-0001", status = "open", issue = "Keep me", requested_change = "Retry" }, function(fields)
+      attempts = attempts + 1
+      if attempts == 1 then return false end
+      submitted = fields
+      return true
+    end)
+    press("<C-g>")
+    press("<C-t>")
+    vim.api.nvim_win_set_cursor(win, { 1, 4 })
     press("<C-s>", buf)
     assert.is_true(vim.api.nvim_win_is_valid(win))
-    assert.are.equal("Keep me", vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1])
+    assert.are.same({ 1, 4 }, vim.api.nvim_win_get_cursor(win))
+    assert.matches("High priority · Resolved", title(), 1, true)
+    press("<C-s>")
+    assert.are.same({ issue = "Keep me", requested_change = "Retry", severity = "high", status = "fixed" }, submitted)
   end)
 end)

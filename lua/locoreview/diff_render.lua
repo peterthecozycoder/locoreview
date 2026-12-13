@@ -93,7 +93,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
   if #lines == 0 then
     context = {}
     append(
-      incremental and "  No changes since last review · S full diff"
+      incremental and "  No changes since last review · S Show full diff"
         or base and "  no changes against " .. base
         or "  no uncommitted changes"
     )

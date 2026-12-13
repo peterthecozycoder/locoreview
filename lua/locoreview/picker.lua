@@ -87,7 +87,7 @@ local function jump_to(item)
   return true
 end
 
-local function open_select(entries)
+local function open_select(entries, on_select)
   if not vim.ui or not vim.ui.select then
     ui.notify("no picker backend available", vim.log.levels.ERROR)
     return false
@@ -96,12 +96,12 @@ local function open_select(entries)
     prompt = "Review items",
     format_item = function(entry) return entry.text end,
   }, function(choice)
-    if choice then jump_to(choice.value) end
+    if choice then on_select(choice.value) end
   end)
   return true
 end
 
-local function open_telescope(entries)
+local function open_telescope(entries, on_select)
   local ok_pickers, pickers = pcall(require, "telescope.pickers")
   if not ok_pickers then return false end
   local finders = require("telescope.finders")
@@ -137,7 +137,7 @@ local function open_telescope(entries)
         actions.select_default:replace(function()
           local selected = action_state.get_selected_entry()
           actions.close(bufnr)
-          if selected and selected.value then jump_to(selected.value) end
+          if selected and selected.value then on_select(selected.value) end
         end)
         return true
       end,
@@ -146,7 +146,7 @@ local function open_telescope(entries)
   return true
 end
 
-local function open_fzf_lua(entries)
+local function open_fzf_lua(entries, on_select)
   local ok, fzf = pcall(require, "fzf-lua")
   if not ok then return false end
   local lines = {}
@@ -166,34 +166,42 @@ local function open_fzf_lua(entries)
     end,
     actions = {
       ["default"] = function(selected)
-        if selected and selected[1] and lookup[selected[1]] then jump_to(lookup[selected[1]]) end
+        if selected and selected[1] and lookup[selected[1]] then on_select(lookup[selected[1]]) end
       end,
     },
   })
   return true
 end
 
-local function open_snacks(entries)
+local function open_snacks(entries, on_select)
   local ok, snacks = pcall(require, "snacks")
   if not ok or not snacks.picker then return false end
   snacks.picker.pick({
     title = "Review items",
     items = entries,
-    format = function(entry) return { entry.text } end,
-    confirm = function(_, entry)
-      if entry and entry.value then jump_to(entry.value) end
+    format = "text",
+    main = { current = true },
+    confirm = function(picker, entry)
+      picker:close()
+      if entry and entry.value then on_select(entry.value) end
     end,
   })
   return true
 end
 
-function M.open(items)
+-- Keep the caller alive until a backend confirms a selection.
+function M.open(items, on_select)
+  on_select = on_select or jump_to
   local cfg = config.get()
   if cfg.picker and cfg.picker.enabled == false then
     ui.notify("picker integration is disabled", vim.log.levels.INFO)
     return false
   end
 
+  if #items == 1 then
+    on_select(items[1])
+    return true
+  end
   local entries = to_entries(items)
   if #entries == 0 then
     ui.notify("no review items found", vim.log.levels.INFO)
@@ -201,7 +209,7 @@ function M.open(items)
   end
 
   local backend = (cfg.picker and cfg.picker.backend) or "auto"
-  if backend == "none" then return open_select(entries) end
+  if backend == "none" then return open_select(entries, on_select) end
 
   local backends = {
     telescope = {
@@ -220,14 +228,14 @@ function M.open(items)
 
   if backend == "auto" then
     for _, name in ipairs(AUTO_BACKENDS) do
-      if backends[name].open(entries) then return true end
+      if backends[name].open(entries, on_select) then return true end
     end
-    return open_select(entries)
+    return open_select(entries, on_select)
   end
 
   local selected = backends[backend]
   if selected then
-    if selected.open(entries) then return true end
+    if selected.open(entries, on_select) then return true end
     ui.notify(selected.unavailable, vim.log.levels.ERROR)
     return false
   end

@@ -84,7 +84,8 @@ function M.restore(layout, saved, lines)
         and entry.item.line == saved.line
     )
   then
-    return exact(entry.row)
+    local row, col = exact(entry.row)
+    return row, col, entry
   end
   local next_row = layout.file_rows[saved.file] or saved.row
   for row, context in ipairs(layout.contexts) do
