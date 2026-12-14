@@ -8,7 +8,8 @@ M.prompt = [[End your final response with one fenced JSON block in this format:
 Include exactly one entry per assigned ID. Use addressed, already_fixed, needs_clarification, or unable_to_address.
 For each fix give one primary implementation range, then related and test ranges as needed (roles primary, related, test).
 Use final checkout paths relative to the repo and inclusive 1-based lines. Re-read before reporting. Limit each range to 200 lines and each result to 12 locations. Use [] if deleted or uncertain.
-Describe what changed or what blocked you. List only files you changed and checks you ran with their results as strings. Use [] when none. Leave the review file untouched.]]
+Write each JSON summary as a self-contained reply in the review thread. Answer any question directly, give your judgment, and explain why using the code. Use addressed for a fully answered question.
+If applicable, describe what changed or what blocked you. List only files you changed and checks you ran with their results as strings. Use [] when none. Leave the review file untouched.]]
 
 local labels = {
   addressed = "Addressed",

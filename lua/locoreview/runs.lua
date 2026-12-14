@@ -212,7 +212,9 @@ function M.handoff(ids, path, ctx, active, run, options)
   local task = string.format("Please review %s in `%s`. ", table.concat(ids, ", "), path)
     .. "Read each comment and its suggested change, then check the current code. "
     .. "If a line has moved, use the saved code excerpt when available to locate it.\n\n"
-    .. "Address each outstanding concern and run the relevant checks. "
+    .. "Act as a staff engineer reviewing a pull request. Decide from the code and the reviewer's intent "
+    .. "whether each comment calls for an explanation, a change, or both. "
+    .. "Don't assume a question requires an edit. Make warranted changes and run the relevant checks. "
     .. "Report the outcome by ID, including anything already fixed or needing my input. "
     .. "Leave the review statuses as they are."
   for _, id in ipairs(ids) do
