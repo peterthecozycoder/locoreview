@@ -34,6 +34,11 @@ function M.setup()
   define("File", { bg = blend(bg, fg, 0.10), fg = fg, bold = true })
   define("Hunk", { bg = blend(bg, info.fg or fg, 0.08), fg = blend(fg, info.fg or fg, 0.65), ctermfg = info.ctermfg })
   define("Action", { fg = info.fg, ctermfg = info.ctermfg, bold = true })
+  define("Strong", { bold = true })
+  define("Subtle", { fg = blend(bg, fg, 0.68), ctermfg = colors("Comment").ctermfg })
+  define("Frame", { fg = blend(bg, fg, 0.35), ctermfg = colors("FloatBorder").ctermfg })
+  define("Focus", { fg = blend(bg, info.fg or fg, 0.68), ctermfg = info.ctermfg })
+  define("Selected", { bg = blend(bg, info.fg or fg, 0.13), ctermbg = colors("CursorLine").ctermbg })
   define("Card", { bg = panel, fg = fg })
   define("Border", { bg = panel, fg = blend(bg, fg, 0.28) })
   define("Muted", { bg = panel, fg = blend(bg, fg, 0.72) })
@@ -45,7 +50,7 @@ function M.setup()
 end
 
 -- Strip shared characters on both ends, keeping byte offsets for extmarks.
-local function replacement(buf, ns, lines, removed, added)
+local function replacement(buf, ns, lines, removed, added, offset)
   local a, b = lines[removed], lines[added]
   if #a > 1024 or #b > 1024 then return end
   local left, right = vim.fn.split(a:sub(2), "\\zs"), vim.fn.split(b:sub(2), "\\zs")
@@ -63,7 +68,7 @@ local function replacement(buf, ns, lines, removed, added)
   local function span(row, kind)
     local stop = #lines[row] - tail
     if stop > start then
-      vim.api.nvim_buf_set_extmark(buf, ns, row - 1, start, {
+      vim.api.nvim_buf_set_extmark(buf, ns, offset + row - 1, start, {
         end_col = stop,
         hl_group = "LocoReview" .. kind .. "Text",
         priority = 75,
@@ -75,7 +80,7 @@ local function replacement(buf, ns, lines, removed, added)
 end
 
 -- Only pair equal-sized replacement blocks. Insertions can shift alignment.
-function M.replacements(buf, ns, rendered)
+function M.replacements(buf, ns, rendered, first_row)
   local numbers, row = rendered.numbers, 1
   while row <= #rendered.lines do
     if numbers[row] and numbers[row][2] == "" then
@@ -89,7 +94,7 @@ function M.replacements(buf, ns, rendered)
       end
       if added - removed == row - added then
         for offset = 0, row - added - 1 do
-          replacement(buf, ns, rendered.lines, removed + offset, added + offset)
+          replacement(buf, ns, rendered.lines, removed + offset, added + offset, first_row or 0)
         end
       end
     else

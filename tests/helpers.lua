@@ -10,6 +10,11 @@ function M.press(key, buf)
   error("missing normal mode mapping " .. key, 2)
 end
 
+function M.footer(win)
+  local chunks = vim.api.nvim_win_get_config(win or 0).footer
+  return table.concat(vim.tbl_map(function(chunk) return chunk[1] end, chunks))
+end
+
 function M.git(...)
   local result = vim
     .system({

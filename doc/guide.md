@@ -171,9 +171,9 @@ Agents are optional. Install and sign in to the CLI you plan to use. **Running a
 
 ### Assign comments or request another pass
 
-Press `H` or click **H Assign** in the diff to open the checklist. The top pane shows the checkout, selection and agent details. The bottom pane previews the prompt. Opening the handoff never starts a run.
+Press `H` or click **H Assign** in the diff to open the checklist. The top pane shows the checkout, selection and agent details. The bottom pane previews the prompt. Opening the handoff never starts a run. The highlighted border marks the active pane. Each file header counts selected comments against the total for that file. The checklist uses `[x]` for selected comments, `[ ]` for unselected comments and `[-]` for closed comments.
 
-![Handoff checklist with two selected comments, the checkout, agent access and the prompt preview](screenshots/handoff.png)
+![Handoff checklist showing selected, assigned and resolved comments with the prompt preview](screenshots/handoff.png)
 
 **Which comments start checked?** The general checklist selects open comments attached to the current diff that have no active run and no reply ready for review. A previous assignment alone doesn’t exclude a comment.
 
@@ -192,7 +192,7 @@ Press `H` or click **H Assign** in the diff to open the checklist. The top pane 
 | `?` | Either | Show shortcuts and selection rules. Press `?` again to return to the same pane. |
 | `q` / `Esc` / **Ctrl-C** | Either | Cancel the handoff. |
 
-The **individual** count tells you how many selected comments fall outside the eligible group. For example, if two comments are eligible and you select a third that’s ready for review with **Space**, the title shows **3 of 3 selected · 1 individual**. Press `a` to leave only that third comment checked. Press `a` again to restore the other two.
+The **individual** count appears when you select comments outside the eligible group. For example, if two comments are eligible and you select a third that’s ready for review with **Space**, the title shows **3 of 3 selected · 1 individual**. Press `a` to leave only that third comment checked. Press `a` again to restore the other two.
 
 **Before you run**, check the selected count, working directory, prompt and access. With one configured agent, **Ctrl-R** starts it directly. With several, the chooser shows each agent’s access. With none, enter a command that reads the prompt from standard input. Custom commands have unknown access. Cancelling the chooser leaves the handoff open.
 
@@ -204,11 +204,19 @@ If a selected thread already has an active run, the confirmation names the run a
 
 Run `:ReviewAgents`, press `A` in the diff or click **A Runs** to see all runs in this checkout. For the run linked to a reply, press `K` then `A` from the diff. The list shows active runs first, then runs with replies **ready for review**, then history. Closing Neovim leaves agents running.
 
+![Example agent runs grouped by activity and review status](screenshots/runs.png)
+
+Live output follows the last line. Move the cursor up to pause scrolling while the agent continues working. The title counts new lines while paused. Press `G` to catch up. The handoff starts folded so the output is visible immediately. Press `H` to read the prompt and again to collapse it.
+
+![Live output following a command, a patch and a test run](screenshots/live.png)
+
 | Key | What happens |
 | --- | --- |
 | `Enter` in the list | Open live output for an active run or the report for an ended run. |
 | `Enter` on a report entry | Jump to that comment in the diff. Place the cursor on the comment ID, summary, files or checks. |
 | `c` | Choose a comment from the whole run, even in live output or a report without structured results. One available comment opens directly. |
+| `H` in output | Expand or collapse the original handoff. |
+| `G` in output | Jump to the end and resume following live output. |
 | `t` | Switch between report and transcript after a run ends. |
 | `r` | Open raw output from the report or switch between raw and formatted output. |
 | `R` | Refresh the list, report or output in place. |

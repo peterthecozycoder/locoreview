@@ -131,7 +131,7 @@ approval prompts, Cursor uses `--force --trust`, and Claude uses `acceptEdits`.
 
 [How selection and follow-ups work](doc/guide.md#assign-comments-or-request-another-pass)
 
-![Handoff checklist with both comments selected and a live prompt preview for a demo command](doc/screenshots/handoff.png)
+![Handoff checklist with one comment selected, Codex access and a prompt preview with reviewer instructions](doc/screenshots/handoff.png)
 
 ## Monitor agent runs
 
@@ -144,6 +144,9 @@ then history. Press `Enter` to open live output or a report. In a report,
 press `Enter` on an entry to jump to its comment. Use `c` anywhere in the
 run view to choose from all comments in that run.
 
+In live output, move up to pause following and press `G` to catch up.
+Press `H` in the output to expand or collapse the original handoff.
+
 Press `R` to refresh or `?` for shortcuts. To stop a running agent, press `s`
 and confirm. Closing Neovim leaves agents running. For a failed, stopped or
 interrupted run, press `gR` to review the retry checklist before launching.
@@ -151,7 +154,7 @@ interrupted run, press `gR` to review the retry checklist before launching.
 <details>
 <summary>See the completed run report and transcript shortcuts</summary>
 
-![Demo run report with both outcomes, changed files, checks, and shortcuts for the transcript and checkout diff](doc/screenshots/report.png)
+![Example report with one addressed comment, a reported check and a request for clarification](doc/screenshots/report.png)
 
 Press `t` to switch between the report and transcript, or `r` for raw output.
 
