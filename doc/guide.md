@@ -18,7 +18,7 @@ Your comment stays open after you mark the file reviewed. Use `:ReviewList` to f
 
 ![A diff with two comments attached to lines of code](screenshots/diff.png)
 
-**Reading the shortcuts** — Keys are case-sensitive. Type `gr` as `g` then `r`. In pairs such as `[f` and `]f`, the first moves backward and the second moves forward. Use Normal mode unless a section says otherwise. Press `?` in any review view for local commands. In the diff, comment browser and run views, press **Tab** to switch between essentials and all commands. Scroll with `j` and `k`. Close help with `?`, `Esc` or `q`.
+**Reading the shortcuts** — Keys are case-sensitive. Type `gr` as `g` then `r`. In pairs such as `[f` and `]f`, the first moves backward and the second moves forward. Use Normal mode unless a section says otherwise. Press `?` in any review view for local commands. In the diff, comment browser and run views, press **Tab** to switch between essentials and more commands. Scroll with `j` and `k`. Close help with `?`, `Esc` or `q`.
 
 ## Choose what to review
 
@@ -35,14 +35,15 @@ Replace `origin/main` with your base branch. Both comparisons exclude untracked 
 
 ![Diff help showing navigation pairs and the Tab shortcut for all commands](screenshots/help.png)
 
-Bracket shortcuts wrap in both directions. Jumping to a hunk or comment opens its fold and keeps the file’s review mark.
+Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fold and keeps the file’s review mark.
 
 | Key | What happens |
 | --- | --- |
 | `F` | Pick any file in this diff, including binary files. The list shows paths, line counts, open comments and review status. |
 | `[f` / `]f` | Jump to the previous or next file header. From inside a patch, `[f` first lands on that file's header. |
 | `[u` / `]u` | Skip reviewed files and visit the previous or next **Unreviewed** or **Changed** file. |
-| `[c` / `]c` | Jump between hunks, the sections starting with `@@`. |
+| `[c` / `]c` | Jump between hunks, even after expanding the lines between them. |
+| `[x` / `]x` | Reveal up to 10 unchanged lines above or below the current hunk. Repeat or use a count such as `5[x`. Inline hints show where to expand. |
 | `[o` / `]o` | Visit each open thread, including several on the same line. The selected card moves closest to the code. |
 | `[r` / `]r` | Step through comments with agent replies ready for review, including replies on the same line. |
 | `gr` | Pick a reply ready for review and jump to its comment. A single match opens directly. |

@@ -5,6 +5,7 @@ local anchor = require("locoreview.anchor")
 local fixes = require("locoreview.fixes")
 local card = require("locoreview.card")
 local git = require("locoreview.git")
+local diff_context = require("locoreview.diff_context")
 local diff_render = require("locoreview.diff_render")
 local checkpoints = require("locoreview.checkpoints")
 local fs = require("locoreview.fs")
@@ -98,7 +99,15 @@ function M.working_tree(incremental, hints)
   if M.open(nil, incremental, hints) then return state.layout end
 end
 
+local function current_review()
+  local root = git.repo_root()
+  if root == state.ctx.root and fs.review_file_path(root) == state.review_file then return true end
+  ui.notify("Checkout or review file changed. Press R to refresh.")
+  return false
+end
+
 local function show_comments()
+  if not current_review() then return end
   local loc = location()
   if not loc or #loc.comments == 0 then
     ui.notify("No comments on this line")
@@ -152,13 +161,15 @@ local function save_action(path, item, operation, value)
 end
 
 local function with_comment(action)
-  local loc, path = location(), fs.review_file_path()
+  if not current_review() then return end
+  local loc, path = location(), state.review_file
   if not loc or #loc.comments == 0 then return ui.notify("No comments on this line") end
   choose(loc.comments, "Choose comment", function(item) action(path, item) end)
 end
 
 local function reattach()
-  local loc, path = location(), fs.review_file_path()
+  if not current_review() then return end
+  local loc, path = location(), state.review_file
   if not loc or not loc.content then return ui.notify("Place the cursor on the target diff line") end
   if loc.private then return ui.notify("Snapshot only. Choose a nearby current line.") end
   local captured = anchor.capture(loc.content, loc.line)
@@ -387,6 +398,10 @@ local function sync_runs(force)
     registry, err = runs.reconcile(ctx)
   end
   if not registry then
+    if force then
+      state.registry_stamp, state.registry_runs = nil, nil
+      draw_cards()
+    end
     ui.notify(err, vim.log.levels.ERROR)
     return
   end
@@ -432,7 +447,7 @@ local function outstanding(direction)
   jump(rows, direction, "file", header)
 end
 
-local function collapse_reviewed()
+local function collapse_reviewed(unfolded)
   if not state.collapse_reviewed then return end
   vim.api.nvim_win_call(state.win, function()
     local view = vim.fn.winsaveview()
@@ -441,7 +456,9 @@ local function collapse_reviewed()
       local ctx = state.layout.contexts[row]
       if ctx.status == "reviewed" then
         vim.cmd(("%d,%dfold"):format(row, ctx.end_row))
-        if view.lnum > row and view.lnum <= ctx.end_row then
+        if unfolded and unfolded[ctx.file] then
+          vim.cmd(("%dfoldopen"):format(row))
+        elseif view.lnum > row and view.lnum <= ctx.end_row then
           view.lnum, view.col = row, 0
         end
       end
@@ -643,6 +660,104 @@ local function diff_help(labels, all)
   return rows
 end
 
+local function build_layout(files)
+  local review, incremental = state.review, state.incremental
+  local rendered = diff_render.build(
+    files,
+    state.items,
+    state.base,
+    state.resolve,
+    state.read_legacy,
+    review and review.status,
+    incremental,
+    state.expansions
+  )
+  state.layout = rendered.layout
+  if incremental then
+    for _, file in ipairs(review.full) do
+      if review.status[file.file] == "reviewed" then state.layout.reviewed = state.layout.reviewed + 1 end
+    end
+  end
+  return rendered
+end
+
+local function paint(rendered, target, column, unfolded)
+  local lines, digits = rendered.lines, rendered.digits
+  vim.bo[state.buf].modifiable = true
+  vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
+  vim.bo[state.buf].modifiable = false
+  vim.api.nvim_buf_clear_namespace(state.buf, ns, 0, -1)
+  for row, hint in pairs(state.layout.hints) do
+    vim.api.nvim_buf_set_extmark(state.buf, ns, row - 1, 0, {
+      virt_lines = { { { hint, "Comment" } } },
+      virt_lines_above = true,
+    })
+  end
+  local columns = "%" .. digits .. "s %" .. digits .. "s │ "
+  for row, pair in pairs(rendered.numbers) do
+    vim.api.nvim_buf_set_extmark(state.buf, ns, row - 1, 0, {
+      virt_text = { { columns:format(pair[1], pair[2]), "LineNr" } },
+      virt_text_pos = "inline",
+    })
+  end
+  for _, entry in ipairs(rendered.highlights) do
+    vim.api.nvim_buf_set_extmark(state.buf, ns, entry[1], 0, { line_hl_group = entry[2] })
+  end
+  vim.api.nvim_win_set_cursor(state.win, { target, column or 0 })
+  collapse_reviewed(unfolded)
+end
+
+local function expand(direction)
+  local row, column = unpack(vim.api.nvim_win_get_cursor(state.win))
+  local section = state.layout.hunk_at[row]
+  if not section then return ui.notify("Place the cursor in a diff hunk") end
+  local ctx = state.layout.contexts[row]
+  local expansion = state.expansions[ctx.file]
+  if not expansion then return end
+  local file = state.review.files[ctx.index]
+  local unknown_end = expansion.gaps[#file.hunks].last == nil
+  if not expansion.lines then
+    local lines, err = checkpoints.context_lines(state.review, file)
+    if not lines then return ui.notify(err, vim.log.levels.WARN) end
+    expansion.lines = lines
+    expansion.gaps[#file.hunks].last = #lines
+  end
+  local count = vim.v.count == 0 and 10 or vim.v.count
+  if not diff_context.expand(expansion, section.index, direction, count) and not unknown_end then return end
+  local unfolded = {}
+  for _, header in ipairs(state.layout.files) do
+    if vim.fn.foldclosed(header) == -1 then unfolded[state.layout.contexts[header].file] = true end
+  end
+  local saved = progress.capture(state)
+  local header = row == section.start and not state.layout.rows[row]
+  local rendered = build_layout(state.review.files)
+  local target = progress.restore(state.layout, saved, rendered.lines)
+  if header then target = state.layout.hunks[section.ordinal] end
+  paint(rendered, target, column, unfolded)
+  draw_cards()
+end
+
+local function source_location(loc)
+  local buf = vim.fn.bufnr(state.ctx.root .. "/" .. loc.file)
+  if buf >= 0 and vim.api.nvim_buf_is_loaded(buf) and not vim.bo[buf].modified then vim.cmd("checktime " .. buf) end
+
+  local target =
+    { file = loc.file, line = loc.line, line_ref = loc.side, anchor = anchor.capture(loc.content, loc.line) }
+  local line, file, contents = anchor.source_resolver()(target)
+  if not contents or line == loc.line or not target.anchor then return line, file end
+
+  -- Nearby edits can make a different copy score higher. Keep the selected
+  -- occurrence when the copies in the rendered diff are still in place.
+  local text = loc.content[loc.line]
+  if contents[loc.line] == text and (not line or loc.content[line] == text) then
+    for n, original in pairs(loc.content) do
+      if (original == text) ~= (contents[n] == text) then return line, file end
+    end
+    return loc.line, file
+  end
+  return line, file
+end
+
 local function attach_maps()
   vim.api.nvim_buf_create_user_command(state.buf, "ReviewReset", reset, { desc = "Clear marks for this comparison" })
   local map
@@ -658,6 +773,7 @@ local function attach_maps()
     diff_help
   )
   map("c", function()
+    if not current_review() then return end
     local loc = location()
     if not loc then return ui.notify("Place the cursor on a diff line or review comment") end
     if loc.private then return ui.notify("Snapshot only. Comment on a nearby current line.") end
@@ -688,7 +804,9 @@ local function attach_maps()
     end)
   end, "Delete comment…")
   map("r", reattach, "Reattach displaced comment here")
-  map("L", function() vim.cmd("ReviewList") end, "Browse repository comments")
+  map("L", function()
+    if current_review() then vim.cmd("ReviewList") end
+  end, "Browse repository comments")
   local function with_reply(prompt, callback, fallback, eligible)
     local loc, candidates = location(), {}
     for _, item in ipairs(loc and loc.comments or {}) do
@@ -705,6 +823,7 @@ local function attach_maps()
   end, "Open latest reply’s run transcript")
   local fix_view = require("locoreview.fix_view")
   map("gl", function()
+    if not current_review() then return end
     local single = false
     with_reply(
       "Fix locations",
@@ -726,6 +845,7 @@ local function attach_maps()
     )
   end, "Compare two saved fix excerpts")
   map("D", function()
+    if not current_review() then return end
     with_reply(
       "Inspect reported files",
       function(item, reply) fix_view.inspect(item, reply, M.working_tree) end,
@@ -733,14 +853,13 @@ local function attach_maps()
     )
   end, "Visit reported fix or full working tree diff")
   map("go", function()
+    if not current_review() then return end
     local loc = location()
     if not loc or not loc.line then return ui.notify("Place the cursor on a source line") end
     if loc.unplaced then return ui.notify("Choose a diff line and press r to reattach") end
-    local target =
-      { file = loc.file, line = loc.line, line_ref = loc.side, anchor = anchor.capture(loc.content, loc.line) }
     local line, file
-    if not loc.private then
-      line, file = anchor.source_resolver()(target)
+    if loc.side ~= "old" then
+      line, file = source_location(loc)
     end
     if not line and loc.snapshot then
       local revision = "HEAD"
@@ -758,10 +877,8 @@ local function attach_maps()
       ui.notify("removed lines exist only in the base revision")
       return
     end
-    local root = git.repo_root()
-    if not root then return end
     if not line then return ui.notify("Could not locate this line in the working tree") end
-    vim.cmd("tabnew " .. vim.fn.fnameescape(root .. "/" .. file))
+    vim.cmd("tabnew " .. vim.fn.fnameescape(state.ctx.root .. "/" .. file))
     vim.api.nvim_win_set_cursor(0, { line, 0 })
   end, "Open source at cursor")
   map("C", function()
@@ -800,6 +917,8 @@ local function attach_maps()
   map("gr", M.show_ready, "Jump to a reply ready for review")
   pair("o", "open comment", function(direction) next_thread(direction, is_open) end)
   pair("c", "hunk", function(direction) jump(state.layout.hunks, direction, "hunk") end)
+  map("[x", function() expand(-1) end, "Expand context above")
+  map("]x", function() expand(1) end, "Expand context below")
   map("S", function() M.refresh(nil, not state.incremental) end, "Show changes since last review")
   map("R", M.refresh, "Refresh diff")
   map("q", M.close, "Close review")
@@ -900,6 +1019,7 @@ function M.refresh(items, incremental)
   if not M.is_open() then return end
   local root = git.repo_root()
   local path = fs.review_file_path(root)
+  if items and state.ctx and (root ~= state.ctx.root or path ~= state.review_file) then return end
   local ctx = runs.context(root, path, state.base)
   if not ctx then return ui.notify("Open a review in a Git checkout", vim.log.levels.ERROR) end
   local files, err, review = checkpoints.capture(ctx, state.review)
@@ -945,15 +1065,11 @@ function M.refresh(items, incremental)
   state.review_file = path
   state.ctx = ctx
   state.active, state.frame = {}, 1
-  local rendered = diff_render.build(
-    files,
-    items,
-    state.base,
-    anchor.review_resolver(state.base, false),
-    anchor.reader(state.base),
-    review and review.status,
-    incremental
-  )
+  local prior = not switching and not changed_context and state.expansions or {}
+  state.expansions = diff_context.prepare(review, prior)
+  state.incremental, state.items = incremental, items
+  state.resolve, state.read_legacy = anchor.review_resolver(state.base, false), anchor.reader(state.base)
+  local rendered = build_layout(files)
   if incremental and #files == 0 and next(review.records) and not vim.tbl_contains(review.status, "changed") then
     rendered.lines[1] = "  All files reviewed · S Show full diff"
   end
@@ -962,38 +1078,16 @@ function M.refresh(items, incremental)
     if #files == 0 then rendered.lines[1] = "  " .. warning .. " · S Show full diff" end
     ui.notify(warning, vim.log.levels.WARN)
   end
-  state.layout = rendered.layout
-  local lines, digits = rendered.lines, rendered.digits
-  if incremental then
-    for _, file in ipairs(review.full) do
-      if review.status[file.file] == "reviewed" then state.layout.reviewed = state.layout.reviewed + 1 end
-    end
-  end
-  state.incremental = incremental
   local preference = progress.read(ctx, progress.cursor_key(incremental))
   local target, column, focused_entry
   if switching and not preference then
     target = progress.switch(state.layout, saved, previous)
   else
-    target, column, focused_entry = progress.restore(state.layout, not switching and saved or preference, lines)
+    target, column, focused_entry =
+      progress.restore(state.layout, not switching and saved or preference, rendered.lines)
     if focused_entry then front_card(focused_entry) end
   end
-  vim.bo[state.buf].modifiable = true
-  vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
-  vim.bo[state.buf].modifiable = false
-  vim.api.nvim_buf_clear_namespace(state.buf, ns, 0, -1)
-  local columns = "%" .. digits .. "s %" .. digits .. "s │ "
-  for row, pair in pairs(rendered.numbers) do
-    vim.api.nvim_buf_set_extmark(state.buf, ns, row - 1, 0, {
-      virt_text = { { columns:format(pair[1], pair[2]), "LineNr" } },
-      virt_text_pos = "inline",
-    })
-  end
-  for _, entry in ipairs(rendered.highlights) do
-    vim.api.nvim_buf_set_extmark(state.buf, ns, entry[1], 0, { line_hl_group = entry[2] })
-  end
-  vim.api.nvim_win_set_cursor(state.win, { target, column or 0 })
-  collapse_reviewed()
+  paint(rendered, target, column)
   if state.ctx then
     sync_runs(true)
   else

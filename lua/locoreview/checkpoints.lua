@@ -5,7 +5,7 @@ local uv = vim.uv
 local fs = require("locoreview.fs")
 local diff = require("locoreview.git_diff")
 local sha = store.digest
-local stale = "Review changed. Press R to refresh before marking."
+local stale = "Review changed. Press R to refresh."
 
 local function git(ctx, ...)
   local result = vim.system({ "git", "-C", ctx.root, ... }):wait()
@@ -64,12 +64,13 @@ local function working(ctx, path, cached)
     kind = stat.type,
     mode = link and "120000" or (bit.band(stat.mode, 64) ~= 0 and "100755" or "100644"),
     digest = sha(bytes),
+    line_count = not bytes:find("%z") and vim.fn.count(bytes, "\n") + (bytes:match("[^\n]$") and 1 or 0) or nil,
   },
     nil,
     bytes
 end
 
--- Read immutable identities in batches. Fetch blob bytes only on explicit mark.
+-- Read immutable identities in batches. Read blobs on demand for marking or expanding context.
 local function committed(view, files)
   local targets = {}
   for first = 1, #files, 128 do
@@ -286,6 +287,15 @@ local function target_bytes(view, file, tracked)
   local current, err, bytes = checkout_target(view.ctx, file, nil, tracked)
   if not current or not matches(current, target) then return nil, err or stale end
   return bytes or ""
+end
+
+function M.context_lines(view, file)
+  local bytes, err = target_bytes(view, file, view.tracked)
+  if not bytes then return nil, err end
+  if bytes:find("%z") then return nil, "Cannot expand binary content" end
+  local lines = vim.split(bytes, "\r?\n")
+  if lines[#lines] == "" then table.remove(lines) end
+  return lines
 end
 
 function M.incremental(view)

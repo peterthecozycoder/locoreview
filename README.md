@@ -28,6 +28,8 @@ Start Neovim in your repository. Agents are optional.
    Both exclude untracked files.
 2. Press `F` to jump to any file in the changed files list. Use `[f` and `]f` for
    previous and next file headers, or `[c` and `]c` for hunks.
+   Inside a hunk, press `[x` for 10 more lines above or `]x` for 10 below.
+   A count sets the number of lines, so `5]x` shows up to five more.
 3. Press `c` on a line, describe the issue, and optionally suggest a change.
    **Ctrl-G** cycles priority, **Ctrl-S** saves, and **Ctrl-C** cancels.
    For [editor shortcuts](doc/guide.md#in-the-comment-editor), press **Esc** then `?`.
@@ -36,7 +38,7 @@ Start Neovim in your repository. Agents are optional.
    `e` to edit, `f` to resolve or reopen, or `d` to delete after confirmation.
    Press `C` to collapse other cards.
 
-Press `?` for essential shortcuts and **Tab** for all commands. Use `j` and `k`
+Press `?` for essential shortcuts and **Tab** for more commands. Use `j` and `k`
 to scroll. Press `?` again to return to the diff.
 
 ![Diff help with paired navigation keys and grouped review, comment, agent and view actions](doc/screenshots/help.png)

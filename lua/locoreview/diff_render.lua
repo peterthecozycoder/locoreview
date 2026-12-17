@@ -1,4 +1,5 @@
 -- Build the diff and its navigation index without accessing editor state.
+local diff_context = require("locoreview.diff_context")
 local replies = require("locoreview.replies")
 local M = {}
 
@@ -20,13 +21,15 @@ function M.header(ctx) return ("%s  +%d -%d"):format(ctx.file, ctx.added, ctx.re
 ---@param resolve fun(item: Locoreview.Comment): integer?, string, string[]?
 ---@param read_legacy fun(file: string, side: string): string[]?
 ---@param statuses? table<string, string>
-function M.build(files, items, base, resolve, read_legacy, statuses, incremental)
+function M.build(files, items, base, resolve, read_legacy, statuses, incremental, expansions)
   local layout = {
     rows = {},
     contexts = {},
     files = {},
     reviewed = 0,
     hunks = {},
+    hunk_at = {},
+    hints = {},
     file_rows = {},
     positions = {},
     cards = {},
@@ -57,10 +60,23 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
     append(M.header(context) .. M.label(context.status), "Title")
     if file.metadata then append("  " .. file.metadata, "Comment") end
     if #file.hunks == 0 then append("  " .. file.status .. " (no text hunks)", "Comment") end
-    for _, hunk in ipairs(file.hunks) do
-      table.insert(layout.hunks, #lines + 1)
-      append(hunk.header, "DiffChange")
-      for _, line in ipairs(hunk.lines) do
+    local expansion = expansions and expansions[file.file]
+    for j, hunk in ipairs(file.hunks) do
+      local visible = diff_context.visible(expansion, hunk, j)
+      local above, below = visible.above, visible.below
+      local start = #lines + 1
+      if above and above > 0 then
+        local keys = j == 1 and "[x ↑" or "]x ↓   [x ↑"
+        layout.hints[start] = ("  ⋯ %d hidden   %s"):format(above, keys)
+      end
+      if j == 1 or above ~= 0 then
+        table.insert(layout.hunks, start)
+        append(hunk.header, "DiffChange")
+      else
+        -- A joined hunk loses its header but keeps its original jump target.
+        table.insert(layout.hunks, start + visible.prefix)
+      end
+      for _, line in ipairs(visible.lines) do
         if line.type == "marker" then
           append(line.text, "Comment")
         else
@@ -84,6 +100,17 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
             new_text[line.new_line] = line.text:sub(2)
             index(file.file, "new", line.new_line)
           end
+        end
+      end
+      local section = { index = j, start = start, ordinal = #layout.hunks }
+      for row = start, #lines do
+        layout.hunk_at[row] = section
+      end
+      if expansion and j == #file.hunks then
+        if below and below > 0 then
+          layout.hints[#lines + 1] = ("  ⋯ %d hidden   ]x ↓"):format(below)
+        elseif not below and hunk.lines[#hunk.lines].type == "context" then
+          layout.hints[#lines + 1] = "  ⋯ ]x ↓ Show more"
         end
       end
     end

@@ -114,7 +114,8 @@ function M.reader(base, use_buffers)
       end
     end
     -- systemlist and readfile represent embedded NUL bytes as newlines.
-    for _, line in ipairs(lines or {}) do
+    for i, line in ipairs(lines or {}) do
+      lines[i] = line:gsub("\r$", "")
       if line:find("\n", 1, true) then
         lines = nil
         break

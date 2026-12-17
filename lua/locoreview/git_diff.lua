@@ -21,7 +21,7 @@
 ---@field diff_hash string
 ---@field hunks Locoreview.Hunk[]
 
-local M = {}
+local M = { context_size = 3 }
 
 local git = require("locoreview.git")
 
@@ -89,9 +89,11 @@ function M.parse(base_ref, head)
     "git",
     "-c",
     "core.quotePath=false",
+    "-c",
+    "diff.suppressBlankEmpty=false",
     "diff",
     "--find-renames",
-    "--unified=3",
+    "--unified=" .. M.context_size,
     "--no-color",
     "--src-prefix=a/",
     "--dst-prefix=b/",
@@ -115,6 +117,7 @@ function M.parse_lines(raw)
   local raw_for_hash = {} -- raw diff lines for the current file
 
   for _, line in ipairs(raw) do
+    line = line:gsub("\r$", "")
     -- ── New file section ────────────────────────────────────────────────────
     if line:match("^diff %-%-git ") then
       flush(files, current, current_hunk, raw_for_hash)
@@ -234,7 +237,7 @@ function M.between(record, before, path, target, after)
   if not binary then
     local unified = (vim.text and vim.text.diff or vim.diff)(before, after, {
       result_type = "unified",
-      ctxlen = 3,
+      ctxlen = M.context_size,
       ignore_whitespace = require("locoreview.config").get().ignore_whitespace or false,
     })
     vim.list_extend(raw, vim.split(unified, "\n", { plain = true }))
@@ -252,7 +255,7 @@ function M.between(record, before, path, target, after)
   if record.mode ~= target.mode then table.insert(metadata, record.mode .. " → " .. target.mode) end
   if #metadata > 0 then file.metadata = table.concat(metadata, " · ") end
   if #file.hunks == 0 and not binary and not file.metadata then return nil end
-  if #file.hunks > 0 then file.baseline = vim.split(before, "\n", { plain = true }) end
+  if #file.hunks > 0 then file.baseline = vim.split(before, "\r?\n") end
   return file
 end
 
