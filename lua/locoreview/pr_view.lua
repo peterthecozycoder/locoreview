@@ -6,6 +6,7 @@ local fixes = require("locoreview.fixes")
 local card = require("locoreview.card")
 local git = require("locoreview.git")
 local diff_context = require("locoreview.diff_context")
+local style = require("locoreview.diff_style")
 local diff_render = require("locoreview.diff_render")
 local checkpoints = require("locoreview.checkpoints")
 local fs = require("locoreview.fs")
@@ -695,14 +696,27 @@ local function paint(rendered, target, column, unfolded)
   end
   local columns = "%" .. digits .. "s %" .. digits .. "s │ "
   for row, pair in pairs(rendered.numbers) do
+    local gutter = pair[1] == "" and "LocoReviewAddGutter" or pair[2] == "" and "LocoReviewDeleteGutter" or "LineNr"
     vim.api.nvim_buf_set_extmark(state.buf, ns, row - 1, 0, {
-      virt_text = { { columns:format(pair[1], pair[2]), "LineNr" } },
+      virt_text = { { columns:format(pair[1], pair[2]), gutter } },
       virt_text_pos = "inline",
     })
   end
   for _, entry in ipairs(rendered.highlights) do
-    vim.api.nvim_buf_set_extmark(state.buf, ns, entry[1], 0, { line_hl_group = entry[2] })
+    local row, group = entry[1], entry[2]
+    if group == "DiffAdd" or group == "DiffDelete" then
+      vim.api.nvim_buf_set_extmark(state.buf, ns, row, 0, {
+        end_row = row + 1,
+        end_col = 0,
+        hl_eol = true,
+        priority = 50,
+        hl_group = "LocoReview" .. group:sub(5),
+      })
+    else
+      vim.api.nvim_buf_set_extmark(state.buf, ns, row, 0, { line_hl_group = group })
+    end
   end
+  style.syntax(state.buf, ns, rendered)
   vim.api.nvim_win_set_cursor(state.win, { target, column or 0 })
   collapse_reviewed(unfolded)
 end
@@ -1118,6 +1132,8 @@ function M.open(base, incremental, hints)
     end
     vim.wo[state.win].number, vim.wo[state.win].relativenumber = false, false
     local group = vim.api.nvim_create_augroup("locoreview_run_status", { clear = true })
+    style.setup()
+    vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = style.setup })
     vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_cards })
     vim.api.nvim_create_autocmd({ "WinScrolled", "TabEnter" }, { group = group, callback = update_animation })
     vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = stop_animation })

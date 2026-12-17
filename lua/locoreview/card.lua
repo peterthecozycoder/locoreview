@@ -30,11 +30,16 @@ function M.append(lines, item, width, assignment, compact)
     return
   end
   local inner = math.max(2, math.min(76, width - 6))
-  local function row(text, group)
+  local badge_group = "LocoReview" .. item.severity:gsub("^%l", string.upper)
+  local function row(text, group, badge)
+    local padding = inner - vim.fn.strdisplaywidth(text) - (badge and #badge or 0)
     table.insert(lines, {
-      { "  │ ", "Comment" },
+      { "  ", "Normal" },
+      { "│ ", "LocoReviewBorder" },
       { text, group },
-      { string.rep(" ", math.max(0, inner - vim.fn.strdisplaywidth(text))) .. " │", "Comment" },
+      { string.rep(" ", math.max(0, padding)), "LocoReviewCard" },
+      { badge or "", badge_group },
+      { " │", "LocoReviewBorder" },
     })
   end
   local function body(text, group)
@@ -56,27 +61,39 @@ function M.append(lines, item, width, assignment, compact)
       end
     end
   end
-  table.insert(lines, { { "  ╭" .. string.rep("─", inner + 2) .. "╮", "Comment" } })
-  body(item.id .. " · " .. statuses[item.status] .. " · " .. item.severity .. (assignment or ""), "DiagnosticInfo")
+  local function border(left, right)
+    table.insert(lines, { { "  ", "Normal" }, { left .. string.rep("─", inner + 2) .. right, "LocoReviewBorder" } })
+  end
+  border("╭", "╮")
+  local header = statuses[item.status] .. " · " .. item.id .. (assignment or "")
+  local badge = " " .. item.severity:upper() .. " "
+  if vim.fn.strdisplaywidth(header) + #badge < inner then
+    row(header, "LocoReviewLabel", badge)
+  else
+    body(header .. " · " .. item.severity, "LocoReviewLabel")
+  end
   if item.status == "open" or item.status == "blocked" then
-    body(item.issue, "Normal")
-    if item.requested_change ~= "" then body("Requested change: " .. item.requested_change, "Normal") end
+    body(item.issue, "LocoReviewCard")
+    if item.requested_change ~= "" then
+      body("Requested change", "LocoReviewLabel")
+      body(item.requested_change, "LocoReviewCard")
+    end
   end
   if item.replies then
     local count = #item.replies
-    row("", "Comment")
+    row("", "LocoReviewMuted")
     if item.replies[count].locations then
-      body(("Original · %s:%d"):format(item.file, item.line), "Comment")
-      if item.anchor then body(table.concat(item.anchor.selected, "\n"), "Comment") end
-      row("", "Comment")
+      body(("Original · %s:%d"):format(item.file, item.line), "LocoReviewMuted")
+      if item.anchor then body(table.concat(item.anchor.selected, "\n"), "LocoReviewMuted") end
+      row("", "LocoReviewMuted")
     end
     for i, line in ipairs(replies.lines(item.replies[count])) do
-      body(line, i == 1 and "DiagnosticInfo" or "Normal")
+      body(line, i == 1 and "LocoReviewLabel" or "LocoReviewCard")
     end
-    body("K Thread and actions", "DiagnosticInfo")
-    if item.status == "open" then body("K then H to request changes", "Comment") end
+    body("K Thread and actions", "LocoReviewLabel")
+    if item.status == "open" then body("K then H to request changes", "LocoReviewMuted") end
   end
-  table.insert(lines, { { "  ╰" .. string.rep("─", inner + 2) .. "╯", "Comment" } })
+  border("╰", "╯")
 end
 
 return M

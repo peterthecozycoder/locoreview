@@ -259,6 +259,38 @@ describe("PR review", function()
     end
     return table.concat(lines, "\n")
   end
+  it("keeps syntax off diff prefixes and extends both backgrounds past the code", function()
+    local lines = files[1].hunks[1].lines
+    lines[1].text, lines[2].text = "-local x = 1", "+local x = 2"
+    pr.refresh()
+    local available, query = pcall(vim.treesitter.query.get, "lua", "highlights")
+    for row, kind in ipairs({ "Delete", "Add" }) do
+      local start = row + 1
+      local marks = vim.api.nvim_buf_get_extmarks(0, -1, { start, 0 }, { start, -1 }, { details = true })
+      local highlights = {}
+      for _, mark in ipairs(marks) do
+        local group = mark[4].hl_group
+        if group then highlights[group] = mark end
+      end
+      local background = highlights["LocoReview" .. kind][4]
+      assert.is_true(background.hl_eol)
+      assert.are.equal(start + 1, background.end_row)
+      if available and query then
+        assert.are.equal(1, highlights["@keyword.lua"][3])
+        assert.are.equal(6, highlights["@keyword.lua"][4].end_col)
+      end
+    end
+  end)
+  it("aligns severity badges and separates requested changes from the issue", function()
+    save_comments({ { severity = "high", issue = "Check 界", requested_change = "Return early" } })
+    local text = cards_at(4)
+    assert.matches("HIGH +│", text)
+    assert.matches("Requested change[^\n]*\n[^\n]*Return early", text)
+    local lines = vim.split(text, "\n")
+    for _, line in ipairs(lines) do
+      assert.are.equal(vim.fn.strdisplaywidth(lines[1]), vim.fn.strdisplaywidth(line))
+    end
+  end)
   it("expands compact cards on the cursor row and counts both sides of renames", function()
     save_comments({ { issue = "Added" }, { file = "old.lua", line_ref = "old", issue = "Removed" } })
     vim.api.nvim_win_set_cursor(0, { 1, 0 })
