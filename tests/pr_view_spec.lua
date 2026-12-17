@@ -281,6 +281,19 @@ describe("PR review", function()
       end
     end
   end)
+  it("highlights only the changed characters in a replacement with multibyte text", function()
+    local lines = files[1].hunks[1].lines
+    lines[1].text, lines[2].text = "-print('界é!')", "+print('界è!')"
+    pr.refresh()
+    local spans = {}
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) do
+      local group = mark[4].hl_group
+      if group == "LocoReviewDeleteText" or group == "LocoReviewAddText" then
+        spans[group] = vim.api.nvim_buf_get_text(0, mark[2], mark[3], mark[2], mark[4].end_col, {})[1]
+      end
+    end
+    assert.are.same({ LocoReviewDeleteText = "é", LocoReviewAddText = "è" }, spans)
+  end)
   it("aligns severity badges and separates requested changes from the issue", function()
     save_comments({ { severity = "high", issue = "Check 界", requested_change = "Return early" } })
     local text = cards_at(4)

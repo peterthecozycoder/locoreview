@@ -24,10 +24,16 @@ function M.setup()
     local accent = colors(kind == "Add" and "Added" or "Removed").fg or colors(diagnostic).fg or fg
     local diff = colors("Diff" .. kind)
     define(kind, { bg = blend(bg, accent, 0.14), ctermbg = diff.ctermbg })
+    define(kind .. "Text", { bg = blend(bg, accent, 0.34), ctermbg = diff.ctermbg, bold = true })
+    define(kind .. "Count", { fg = accent, bold = true, ctermfg = colors(diagnostic).ctermfg })
     define(kind .. "Gutter", { fg = accent, bg = blend(bg, accent, 0.22), bold = true, ctermbg = diff.ctermbg })
   end
 
   local panel = blend(bg, fg, 0.055)
+  local info = colors("DiagnosticInfo")
+  define("File", { bg = blend(bg, fg, 0.10), fg = fg, bold = true })
+  define("Hunk", { bg = blend(bg, info.fg or fg, 0.08), fg = blend(fg, info.fg or fg, 0.65), ctermfg = info.ctermfg })
+  define("Action", { fg = info.fg, ctermfg = info.ctermfg, bold = true })
   define("Card", { bg = panel, fg = fg })
   define("Border", { bg = panel, fg = blend(bg, fg, 0.28) })
   define("Muted", { bg = panel, fg = blend(bg, fg, 0.72) })
@@ -35,6 +41,60 @@ function M.setup()
   for level, diagnostic in pairs({ High = "DiagnosticError", Medium = "DiagnosticWarn", Low = "DiagnosticInfo" }) do
     local color = colors(diagnostic)
     define(level, { fg = color.fg, bg = blend(panel, color.fg or fg, 0.16), bold = true, ctermfg = color.ctermfg })
+  end
+end
+
+-- Strip shared characters on both ends, keeping byte offsets for extmarks.
+local function replacement(buf, ns, lines, removed, added)
+  local a, b = lines[removed], lines[added]
+  if #a > 1024 or #b > 1024 then return end
+  local left, right = vim.fn.split(a:sub(2), "\\zs"), vim.fn.split(b:sub(2), "\\zs")
+  local first, start, tail = 1, 1, 0
+  while left[first] and left[first] == right[first] do
+    start = start + #left[first]
+    first = first + 1
+  end
+  local i, j = #left, #right
+  while i >= first and j >= first and left[i] == right[j] do
+    tail = tail + #left[i]
+    i, j = i - 1, j - 1
+  end
+  if start == 1 and tail == 0 then return end
+  local function span(row, kind)
+    local stop = #lines[row] - tail
+    if stop > start then
+      vim.api.nvim_buf_set_extmark(buf, ns, row - 1, start, {
+        end_col = stop,
+        hl_group = "LocoReview" .. kind .. "Text",
+        priority = 75,
+      })
+    end
+  end
+  span(removed, "Delete")
+  span(added, "Add")
+end
+
+-- Only pair equal-sized replacement blocks. Insertions can shift alignment.
+function M.replacements(buf, ns, rendered)
+  local numbers, row = rendered.numbers, 1
+  while row <= #rendered.lines do
+    if numbers[row] and numbers[row][2] == "" then
+      local removed = row
+      while numbers[row] and numbers[row][2] == "" do
+        row = row + 1
+      end
+      local added = row
+      while numbers[row] and numbers[row][1] == "" do
+        row = row + 1
+      end
+      if added - removed == row - added then
+        for offset = 0, row - added - 1 do
+          replacement(buf, ns, rendered.lines, removed + offset, added + offset)
+        end
+      end
+    else
+      row = row + 1
+    end
   end
 end
 

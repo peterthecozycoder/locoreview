@@ -208,11 +208,12 @@ local function update_bar()
     return "%@v:lua.require'locoreview.pr_view'.show_" .. action .. "@" .. label .. "%T"
   end
   local right, available = "", width - 3
-  local function add(text, action)
+  local function add(text, action, styled)
     local size = vim.fn.strdisplaywidth(text) + 3
     if available < size then return end
     available = available - size
-    right = " · " .. (action and link(action, text) or text:gsub("%%", "%%%%")) .. right
+    if action then styled = "%#LocoReviewAction#" .. link(action, text) .. "%*" end
+    right = " · " .. (styled or text:gsub("%%", "%%%%")) .. right
   end
   add((width < 70 or state.incremental) and "?" or "? Commands", "help")
   if state.review then add(("%d/%d reviewed"):format(state.layout.reviewed, #state.review.full)) end
@@ -237,7 +238,8 @@ local function update_bar()
     add(ctx.placement)
   elseif ctx.index then
     add(("%d/%d"):format(ctx.index, #state.layout.files))
-    add(("+%d -%d"):format(ctx.added, ctx.removed))
+    local plus, minus = "+" .. ctx.added, "-" .. ctx.removed
+    add(plus .. " " .. minus, nil, "%#LocoReviewAddCount#" .. plus .. "%* %#LocoReviewDeleteCount#" .. minus .. "%*")
   end
   add(state.layout.open_count .. " open")
   local bar = " %<" .. path:gsub("%%", "%%%%") .. "%=" .. right
@@ -714,8 +716,23 @@ local function paint(rendered, target, column, unfolded)
       })
     else
       vim.api.nvim_buf_set_extmark(state.buf, ns, row, 0, { line_hl_group = group })
+      if group == "LocoReviewFile" then
+        local ctx = rendered.layout.contexts[row + 1]
+        local start = #ctx.file + 2
+        for _, kind in ipairs({ "Add", "Delete" }) do
+          local count = kind == "Add" and ctx.added or ctx.removed
+          local stop = start + 1 + #tostring(count)
+          vim.api.nvim_buf_set_extmark(state.buf, ns, row, start, {
+            end_col = stop,
+            end_right_gravity = false,
+            hl_group = "LocoReview" .. kind .. "Count",
+          })
+          start = stop + 1
+        end
+      end
     end
   end
+  style.replacements(state.buf, ns, rendered)
   style.syntax(state.buf, ns, rendered)
   vim.api.nvim_win_set_cursor(state.win, { target, column or 0 })
   collapse_reviewed(unfolded)

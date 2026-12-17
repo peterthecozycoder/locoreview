@@ -57,7 +57,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
     local old_text, new_text = {}, {}
     layout.file_rows[file.file], layout.file_rows[file.old_file or file.file] = #lines + 1, #lines + 1
     table.insert(layout.files, #lines + 1)
-    append(M.header(context) .. M.label(context.status), "Title")
+    append(M.header(context) .. M.label(context.status), "LocoReviewFile")
     if file.metadata then append("  " .. file.metadata, "Comment") end
     if #file.hunks == 0 then append("  " .. file.status .. " (no text hunks)", "Comment") end
     local expansion = expansions and expansions[file.file]
@@ -71,7 +71,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       end
       if j == 1 or above ~= 0 then
         table.insert(layout.hunks, start)
-        append(hunk.header, "DiffChange")
+        append(hunk.header, "LocoReviewHunk")
       else
         -- A joined hunk loses its header but keeps its original jump target.
         table.insert(layout.hunks, start + visible.prefix)
