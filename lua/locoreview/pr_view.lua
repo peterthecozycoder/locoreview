@@ -19,7 +19,11 @@ local state = {}
 local ns = vim.api.nvim_create_namespace("locoreview.pr")
 
 function M.is_open()
-  return state.win ~= nil and vim.api.nvim_win_is_valid(state.win) and vim.api.nvim_win_get_buf(state.win) == state.buf
+  if not state.buf or not vim.api.nvim_buf_is_valid(state.buf) then return false end
+  if not state.win or not vim.api.nvim_win_is_valid(state.win) or vim.api.nvim_win_get_buf(state.win) ~= state.buf then
+    state.win = vim.fn.win_findbuf(state.buf)[1]
+  end
+  return state.win ~= nil
 end
 
 local function location() return state.layout.rows[vim.api.nvim_win_get_cursor(state.win)[1]] end
@@ -452,22 +456,24 @@ end
 
 local function collapse_reviewed(unfolded)
   if not state.collapse_reviewed then return end
-  vim.api.nvim_win_call(state.win, function()
-    local view = vim.fn.winsaveview()
-    vim.cmd("normal! zE")
-    for _, row in ipairs(state.layout.files) do
-      local ctx = state.layout.contexts[row]
-      if ctx.status == "reviewed" then
-        vim.cmd(("%d,%dfold"):format(row, ctx.end_row))
-        if unfolded and unfolded[ctx.file] then
-          vim.cmd(("%dfoldopen"):format(row))
-        elseif view.lnum > row and view.lnum <= ctx.end_row then
-          view.lnum, view.col = row, 0
+  for _, win in ipairs(vim.fn.win_findbuf(state.buf)) do
+    vim.api.nvim_win_call(win, function()
+      local view = vim.fn.winsaveview()
+      vim.cmd("normal! zE")
+      for _, row in ipairs(state.layout.files) do
+        local ctx = state.layout.contexts[row]
+        if ctx.status == "reviewed" then
+          vim.cmd(("%d,%dfold"):format(row, ctx.end_row))
+          if unfolded and unfolded[ctx.file] then
+            vim.cmd(("%dfoldopen"):format(row))
+          elseif view.lnum > row and view.lnum <= ctx.end_row then
+            view.lnum, view.col = row, 0
+          end
         end
       end
-    end
-    vim.fn.winrestview(view)
-  end)
+      vim.fn.winrestview(view)
+    end)
+  end
 end
 
 local function update_review(file, undo)
@@ -791,8 +797,8 @@ end
 
 local function attach_maps()
   vim.api.nvim_buf_create_user_command(state.buf, "ReviewReset", reset, { desc = "Clear marks for this comparison" })
-  local map
-  map, state.help = require("locoreview.help").attach(
+  local bind
+  bind, state.help = require("locoreview.help").attach(
     state.win,
     function()
       return ("Diff commands · %d open · %d assigned · %d ready"):format(
@@ -803,6 +809,13 @@ local function attach_maps()
     end,
     diff_help
   )
+  -- The same buffer can be displayed in a split with its own cursor and folds.
+  local function map(key, callback, desc)
+    bind(key, function(...)
+      if vim.api.nvim_get_current_buf() == state.buf then state.win = vim.api.nvim_get_current_win() end
+      return callback(...)
+    end, desc)
+  end
   map("c", function()
     if not current_review() then return end
     local loc = location()
@@ -885,7 +898,10 @@ local function attach_maps()
   end, "Visit reported fix or full working tree diff")
   map("go", function()
     if not current_review() then return end
-    local loc = location()
+    local row = vim.api.nvim_win_get_cursor(state.win)[1]
+    local layout = state.layout
+    local hunk = layout.hunk_at[row]
+    local loc = layout.rows[row] or (hunk and hunk.start == row and hunk.source)
     if not loc or not loc.line then return ui.notify("Place the cursor on a source line") end
     if loc.unplaced then return ui.notify("Choose a diff line and press r to reattach") end
     local line, file
@@ -911,7 +927,8 @@ local function attach_maps()
     if not line then return ui.notify("Could not locate this line in the working tree") end
     vim.cmd("tabnew " .. vim.fn.fnameescape(state.ctx.root .. "/" .. file))
     vim.api.nvim_win_set_cursor(0, { line, 0 })
-  end, "Open source at cursor")
+    vim.cmd("normal! zvzz")
+  end, "Open source at cursor or hunk")
   map("C", function()
     state.compact = not state.compact
     draw_cards()
@@ -952,7 +969,7 @@ local function attach_maps()
   map("]x", function() expand(1) end, "Expand context below")
   map("S", function() M.refresh(nil, not state.incremental) end, "Show changes since last review")
   map("R", M.refresh, "Refresh diff")
-  map("q", M.close, "Close review")
+  map("q", function() vim.api.nvim_win_close(state.win, true) end, "Close review")
 end
 
 -- Entry point for the clickable winbar hint.
@@ -1173,6 +1190,8 @@ function M.open(base, incremental, hints)
       group = group,
       buffer = state.buf,
       callback = function()
+        if vim.api.nvim_get_current_buf() ~= state.buf then return end
+        state.win = vim.api.nvim_get_current_win()
         update_bar()
         local row = vim.api.nvim_win_get_cursor(state.win)[1]
         if state.compact and row ~= state.expanded then
@@ -1216,7 +1235,11 @@ function M.open(base, incremental, hints)
 end
 
 function M.close()
-  if M.is_open() then vim.api.nvim_win_close(state.win, true) end
+  if M.is_open() then
+    for _, win in ipairs(vim.fn.win_findbuf(state.buf)) do
+      vim.api.nvim_win_close(win, true)
+    end
+  end
   state = {}
 end
 

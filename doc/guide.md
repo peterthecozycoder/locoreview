@@ -47,7 +47,7 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 | `[o` / `]o` | Visit each open thread, including several on the same line. The selected card moves closest to the code. |
 | `[r` / `]r` | Step through comments with agent replies ready for review, including replies on the same line. |
 | `gr` | Pick a reply ready for review and jump to its comment. A single match opens directly. |
-| `go` | Open the source at the cursor in a new tab. On a removed snapshot line, preview the saved version. |
+| `go` | Open the source at the cursor in a new tab. On an `@@` header, jump to the first change or the nearest surviving line. On a removed snapshot line, preview the saved version. |
 | `C` | Toggle compact cards. Only the focused card expands in compact mode. |
 | `R` | Refresh the diff after editing files. |
 | `q` | Close the review. Reopen the same comparison to resume. |

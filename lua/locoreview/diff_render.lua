@@ -76,6 +76,9 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
         -- A joined hunk loses its header but keeps its original jump target.
         table.insert(layout.hunks, start + visible.prefix)
       end
+      -- A hunk header opens the first change. For a deletion, prefer
+      -- the next surviving line, then the preceding line at EOF.
+      local source, before, changed
       for _, line in ipairs(visible.lines) do
         if line.type == "marker" then
           append(line.text, "Comment")
@@ -90,6 +93,9 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
             snapshot = old and file.baseline or nil,
             content = old and old_text or new_text,
           })
+          if line.type ~= "context" then changed = true end
+          if not changed then before = layout.rows[#lines] end
+          if changed and not old and not source then source = layout.rows[#lines] end
           numbers[#lines] = { line.old_line or "", line.new_line or "" }
           digits = math.max(digits, #tostring(line.old_line or ""), #tostring(line.new_line or ""))
           if line.old_line then
@@ -102,7 +108,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
           end
         end
       end
-      local section = { index = j, start = start, ordinal = #layout.hunks }
+      local section = { index = j, start = start, ordinal = #layout.hunks, source = source or before }
       for row = start, #lines do
         layout.hunk_at[row] = section
       end
