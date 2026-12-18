@@ -157,6 +157,8 @@ The [preset commands](lua/locoreview/config.lua) give Codex workspace writes
 without approval prompts, run Cursor with `--force --trust`, and use
 `acceptEdits` for Claude. [Selection rules and follow-ups](doc/guide.md#assign-comments-or-request-another-pass)
 
+These presets trade approval prompts for speed: an agent may change files in the checkout without per-edit review. Use a trusted workspace, check the agent's permissions before starting, and review the resulting diff. Configure more restrictive agent commands if you need approval prompts.
+
 ## Monitor agent runs
 
 Press `A` in the diff or run `:ReviewAgents` from another buffer in the checkout.
