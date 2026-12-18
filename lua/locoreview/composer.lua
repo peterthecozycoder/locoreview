@@ -1,125 +1,263 @@
 local M = {}
 local api = vim.api
-
 local ui = require("locoreview.ui")
 local util = require("locoreview.util")
-local CHANGE_HEADER = "## Requested change (optional)"
+local panel = require("locoreview.panel")
+local intents = require("locoreview.types").INTENTS
+local next_intent = { [""] = "question", question = "suggestion", suggestion = "bug", bug = "nit", nit = "" }
 local next_priority = { low = "medium", medium = "high", high = "low" }
 local next_status = { open = "fixed", fixed = "blocked", blocked = "wontfix", wontfix = "open" }
 
-function M.open(item, on_submit)
-  local owner = api.nvim_get_current_win()
+local function scratch()
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].filetype = "markdown"
-  local lines = vim.split(item.issue or "", "\n", { plain = true })
-  vim.list_extend(lines, { "", CHANGE_HEADER, "" })
-  vim.list_extend(lines, vim.split(item.requested_change or "", "\n", { plain = true }))
-  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  return buf
+end
 
+-- Keep the two Markdown fields independent so ordinary edits and undo never
+-- consume a separator or move text into the other field.
+local function field(text)
+  local buf = scratch()
+  vim.bo[buf].filetype = "markdown"
+  api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text or "", "\n", { plain = true }))
+  return { buf = buf }
+end
+
+local function value(input) return util.trim(table.concat(api.nvim_buf_get_lines(input.buf, 0, -1, false), "\n")) end
+
+local function append(input, text)
+  if not text or text == "" then return end
+  local lines = vim.split(text, "\n", { plain = true })
+  local empty = value(input) == ""
+  if not empty then table.insert(lines, 1, "") end
+  api.nvim_buf_set_lines(input.buf, empty and 0 or -1, -1, false, lines)
+end
+
+function M.open(item, on_submit)
+  local owner = api.nvim_get_current_win()
+  local buf = scratch()
+  local group = api.nvim_create_augroup("locoreview_editor_" .. buf, {})
+  panel.setup(group)
+  local issue, change = field(item.issue), field(item.requested_change)
   local severity = item.severity or "medium"
   local status = item.id and item.status or nil
+  local intent = item.intent or ""
+  local templates = require("locoreview.config").get().comment_templates
   local range = tostring(item.line)
   if item.end_line and item.end_line > item.line then range = range .. "–" .. item.end_line end
-  local function title(width)
-    local priority = severity:gsub("^%l", string.upper)
-    local suffix = (":%s · %s priority · %s "):format(range, priority, ui.statuses[status or "open"])
-    local path = item.file
-    if vim.fn.strdisplaywidth(path .. suffix) + 1 > width then
-      local available = math.max(0, width - vim.fn.strdisplaywidth(suffix) - 2)
-      local start = math.max(0, vim.fn.strchars(path) - available)
-      while vim.fn.strdisplaywidth(vim.fn.strcharpart(path, start)) > available do
-        start = start + 1
-      end
-      path = "…" .. vim.fn.strcharpart(path, start)
+  local location = item.file .. ":" .. range .. (item.line_ref == "old" and " (removed)" or "")
+  local selected = item.anchor and item.anchor.selected or {}
+  local frame
+  local function close()
+    if not frame then return end
+    api.nvim_del_augroup_by_id(group)
+    vim.cmd("stopinsert")
+    if api.nvim_win_is_valid(owner) then api.nvim_set_current_win(owner) end
+    for _, win in ipairs({ issue.win, change.win, frame }) do
+      if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
     end
-    return " " .. path .. suffix
+    frame = nil
   end
+
+  local last_layout
   local function layout()
-    local width = math.max(1, math.min(80, vim.o.columns - 4))
-    local height = math.max(1, math.min(16, vim.o.lines - 6))
-    local fields = " · Ctrl-G Priority" .. (status and " · Ctrl-T Status" or "")
-    local footer = " Ctrl-S Save" .. fields .. " · Ctrl-C Cancel · Esc ? Help "
-    if vim.fn.strdisplaywidth(footer) > width then footer = " Ctrl-S Save · Ctrl-C Cancel · Esc ? Help " end
-    return {
+    if
+      frame
+      and (
+        not api.nvim_win_is_valid(frame)
+        or not api.nvim_win_is_valid(issue.win)
+        or not api.nvim_win_is_valid(change.win)
+      )
+    then
+      return
+    end
+    local width = math.max(6, math.min(84, vim.o.columns - 4))
+    local limit = math.max(5, vim.o.lines - 6)
+    local preview = math.min(#selected, 3, math.max(0, limit - 9))
+    local space = limit - 3 - preview
+    local function height(input)
+      if not input.win then return math.max(2, api.nvim_buf_line_count(input.buf)) end
+      if api.nvim_win_get_width(input.win) ~= width - 4 then api.nvim_win_set_width(input.win, width - 4) end
+      return math.max(2, api.nvim_win_text_height(input.win, {}).all)
+    end
+    local a, b = height(issue), height(change)
+    a = math.min(a, math.max(math.floor(space / 2), space - b))
+    b = math.min(b, space - a)
+    local total = 3 + a + b + preview
+    local row, col = math.floor((vim.o.lines - total) / 2) - 1, math.floor((vim.o.columns - width) / 2) - 1
+    local dimensions = { width, row, col, a, b, preview, severity, intent, status }
+    if vim.deep_equal(dimensions, last_layout) then return end
+    last_layout = dimensions
+    local title = item.id and "Edit " .. item.id or "New comment"
+    local hints = { "Ctrl-S Save" }
+    if width >= 58 then table.insert(hints, "Tab Switch") end
+    if #templates > 0 and width >= 74 then table.insert(hints, "Ctrl-P Template") end
+    if width >= 44 then table.insert(hints, "Ctrl-C Cancel") end
+    table.insert(hints, "Esc ? Help")
+    local cfg = {
       relative = "editor",
       style = "minimal",
       border = "rounded",
+      focusable = false,
       width = width,
-      height = height,
-      row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
-      col = math.max(0, math.floor((vim.o.columns - width) / 2)),
-      title = title(width),
-      title_pos = "center",
-      footer = footer,
+      height = total,
+      row = row,
+      col = col,
+      zindex = 51,
+      title = {
+        { " " .. title .. " ", "LocoReviewAction" },
+        { " " .. panel.tail(location, width - #title - 6) .. " ", "LocoReviewSubtle" },
+      },
+      footer = panel.footer(hints),
       footer_pos = "center",
     }
-  end
-  local win = api.nvim_open_win(buf, true, layout())
-  local resize_id = api.nvim_create_autocmd("VimResized", {
-    callback = function()
-      if api.nvim_win_is_valid(win) then api.nvim_win_set_config(win, layout()) end
-    end,
-  })
-  api.nvim_create_autocmd("BufWipeout", {
-    buffer = buf,
-    once = true,
-    callback = function() api.nvim_del_autocmd(resize_id) end,
-  })
-  vim.wo[win].wrap = true
-  vim.wo[win].linebreak = true
-  local function close()
-    vim.cmd("stopinsert")
-    if api.nvim_get_current_win() == win and api.nvim_win_is_valid(owner) then api.nvim_set_current_win(owner) end
-    if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
-  end
-  local function submit()
-    local content = api.nvim_buf_get_lines(buf, 0, -1, false)
-    local issue, change = {}, {}
-    local target = issue
-    for _, line in ipairs(content) do
-      if line == CHANGE_HEADER then
-        target = change
+    if not frame then
+      frame = api.nvim_open_win(buf, false, cfg)
+      panel.focus(frame, true)
+      vim.wo[frame].wrap = false
+    else
+      api.nvim_win_set_config(frame, cfg)
+    end
+    local lines = {}
+    for i = 1, total do
+      lines[i] = ""
+    end
+    local priority = " " .. severity:upper() .. " "
+    local full = width >= 80 or not status and width >= 58
+    local intent_label = intents[intent] or "Comment"
+    local meta = "  " .. intent_label .. (full and "  Ctrl-L Intent" or width >= 44 and "  ^L" or "")
+    if status then
+      meta = meta .. "    " .. ui.statuses[status] .. (full and "  Ctrl-T Status" or width >= 44 and "  ^T" or "")
+    end
+    local suffix = (full and "Ctrl-G Priority " or width >= 44 and "^G " or "") .. priority .. "  "
+    lines[1] = panel.pad(meta, width - #suffix) .. suffix
+    local code = {}
+    for i = 1, preview do
+      code[i] = selected[i]
+      lines[i + 1] = " " .. selected[i]
+    end
+    local first, second = preview + 2, preview + 3 + a
+    lines[first], lines[second] = "  Issue", "  Requested change  ·  optional"
+    vim.bo[buf].modifiable = true
+    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].modifiable = false
+    panel.clear(buf)
+    panel.line(buf, 1, "LocoReviewFile")
+    panel.span(buf, 1, 2, 2 + #intent_label, "LocoReviewAction")
+    for start, stop in lines[1]:gmatch("()Ctrl%-%u %a+()") do
+      panel.span(buf, 1, start - 1, stop - 1, "LocoReviewSubtle")
+    end
+    panel.span(buf, 1, #lines[1] - #priority - 2, #lines[1] - 2, "LocoReview" .. severity:gsub("^%l", string.upper))
+    for i = 1, preview do
+      local number = "  " .. (item.line + i - 1) .. " │"
+      if i == preview and preview < #selected then number = number .. " ⋯" end
+      api.nvim_buf_set_extmark(
+        buf,
+        panel.ns,
+        i,
+        0,
+        { virt_text = { { number, "LocoReviewSubtle" } }, virt_text_pos = "inline" }
+      )
+    end
+    require("locoreview.diff_style").excerpt(buf, panel.ns, item.file, code)
+    panel.line(buf, first, "LocoReviewHunk")
+    panel.line(buf, second, "LocoReviewHunk")
+    panel.span(buf, second, #"  Requested change", #lines[second], "LocoReviewSubtle")
+    local function place(input, label, size)
+      local opts = {
+        relative = "editor",
+        row = row + label + 1,
+        col = col + 3,
+        width = width - 4,
+        height = size,
+        style = "minimal",
+        zindex = 52,
+        border = "none",
+      }
+      if input.win then
+        api.nvim_win_set_config(input.win, opts)
       else
-        table.insert(target, line)
+        input.win = api.nvim_open_win(input.buf, false, opts)
+        vim.wo[input.win].wrap = true
+        vim.wo[input.win].linebreak = true
       end
     end
-    local fields = {
-      issue = util.trim(table.concat(issue, "\n")),
-      requested_change = util.trim(table.concat(change, "\n")),
-      severity = severity,
-      status = status,
-    }
+    place(issue, first, a)
+    place(change, second, b)
+  end
+
+  local function submit()
+    local fields = { issue = value(issue), requested_change = value(change), severity = severity, status = status }
+    if intent ~= "" or item.intent then fields.intent = intent end
     if fields.issue == "" then
-      ui.notify("Describe the issue above the requested change before saving", vim.log.levels.WARN)
-      return
+      api.nvim_set_current_win(issue.win)
+      return ui.notify("Describe the issue before saving", vim.log.levels.WARN)
     end
     if on_submit(fields) then close() end
   end
-  local rows = { { "Both modes" } }
-  local map = require("locoreview.help").attach(win, "Comment editor", rows)
-  local both = { "n", "i" }
-  map("<C-s>", submit, "Save and close", both)
-  map("<C-g>", function()
-    severity = next_priority[severity]
-    api.nvim_win_set_config(win, { title = title(api.nvim_win_get_width(win)) })
-  end, "Cycle priority", both)
-  if status then
-    map("<C-t>", function()
-      status = next_status[status]
-      api.nvim_win_set_config(win, { title = title(api.nvim_win_get_width(win)) })
-    end, "Cycle status", both)
+  local function template()
+    local current = api.nvim_get_current_win()
+    local insert = vim.fn.mode() == "i"
+    vim.ui.select(templates, {
+      prompt = "Insert comment template",
+      format_item = function(t) return t.name .. "  ·  " .. t.issue:match("^[^\n]*") end,
+    }, function(t)
+      if not frame or not api.nvim_win_is_valid(current) then return end
+      if t then
+        append(issue, t.issue)
+        append(change, t.requested_change)
+        if intent == "" and t.intent then intent = t.intent end
+        layout()
+      end
+      api.nvim_set_current_win(current)
+      if insert then vim.cmd("startinsert") end
+    end)
   end
-  map("<C-c>", close, "Discard draft", both)
-  table.insert(rows, { "Insert mode" })
-  table.insert(rows, { "Esc", "Normal mode" })
-  table.insert(rows, { "? / q", "Type ? or q" })
-  table.insert(rows, { "Normal mode" })
-  map("q", close, "Discard draft")
-  table.insert(rows, { "?", "Show help" })
-  api.nvim_win_set_cursor(win, { 1, 0 })
+
+  layout()
+  api.nvim_set_current_win(issue.win)
+  layout()
+  api.nvim_create_autocmd("VimResized", { group = group, callback = layout })
+  api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    pattern = { tostring(frame), tostring(issue.win), tostring(change.win) },
+    callback = function() vim.schedule(close) end,
+  })
+  for _, input in ipairs({ issue, change }) do
+    local other = input == issue and change or issue
+    local function switch() api.nvim_set_current_win(other.win) end
+    local rows = { { "Both modes" } }
+    local map = require("locoreview.help").attach(input.win, "Comment editor", rows, frame)
+    local both = { "n", "i" }
+    map("<C-s>", submit, "Save and close", both)
+    map("<Tab>", switch, "Switch field", both)
+    map("<S-Tab>", switch, "Switch field", both)
+    map("<C-l>", function()
+      intent = next_intent[intent]
+      layout()
+    end, "Cycle intent", both)
+    if #templates > 0 then map("<C-p>", template, "Insert template", both) end
+    map("<C-g>", function()
+      severity = next_priority[severity]
+      layout()
+    end, "Cycle priority", both)
+    if status then
+      map("<C-t>", function()
+        status = next_status[status]
+        layout()
+      end, "Cycle status", both)
+    end
+    map("<C-c>", close, "Discard draft", both)
+    table.insert(rows, { "Insert mode" })
+    table.insert(rows, { "Esc", "Normal mode" })
+    table.insert(rows, { "? / q", "Type ? or q" })
+    table.insert(rows, { "Normal mode" })
+    map("q", close, "Discard draft")
+    table.insert(rows, { "?", "Show help" })
+    api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, { group = group, buffer = input.buf, callback = layout })
+  end
   vim.cmd("startinsert")
-  return buf, win
+  return issue.buf, issue.win, frame
 end
 
 return M

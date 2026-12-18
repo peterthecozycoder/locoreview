@@ -35,23 +35,28 @@ function M.add_at(file, line, end_line, line_ref, anchor)
   local path = review_path()
   if not path then return end
   local cfg = config.get()
-  return ui.edit_comment(
-    { severity = cfg.default_severity, file = file, line = line, end_line = end_line },
-    function(fields)
-      fields.commit = git.head()
-      fields.anchor = anchor
-      fields.file, fields.line, fields.end_line = file, line, end_line
-      fields.line_ref, fields.status, fields.author = line_ref, "open", cfg.default_author
-      local next_items, inserted = store.add(path, fields)
-      if not next_items then
-        ui.notify(inserted, vim.log.levels.ERROR)
-        return false
-      end
-      M.refresh(next_items, path)
-      ui.notify("added " .. inserted.id)
-      return true
+  return ui.edit_comment({
+    severity = cfg.default_severity,
+    file = file,
+    line = line,
+    end_line = end_line,
+    anchor = anchor,
+    line_ref = line_ref,
+  }, function(fields)
+    fields.commit = git.head()
+    fields.anchor = anchor
+    fields.file, fields.line, fields.end_line = file, line, end_line
+    fields.line_ref, fields.status, fields.author = line_ref, "open", cfg.default_author
+    local next_items, inserted = store.add(path, fields)
+    if not next_items then
+      ui.notify(inserted, vim.log.levels.ERROR)
+      return false
     end
-  )
+    M.refresh(next_items, path)
+    require("locoreview.pr_view").saved(inserted)
+    ui.notify("added " .. inserted.id)
+    return true
+  end)
 end
 
 local function add(opts)

@@ -28,6 +28,15 @@ describe("review config", function()
     assert.is_nil(config.normalize({ collapse_reviewed = "yes" }))
   end)
 
+  it("replaces comment templates and validates intent and fields", function()
+    local t = { name = "Small", issue = "Simplify", intent = "nit" }
+    assert.are.same({ t }, config.normalize({ comment_templates = { t } }).comment_templates)
+    assert.are.same({}, config.normalize({ comment_templates = {} }).comment_templates)
+    assert.is_nil(config.normalize({ comment_templates = { t, t } }))
+    assert.is_nil(config.normalize({ comment_templates = { { name = "Missing issue" } } }))
+    t.intent = "invalid"
+    assert.is_nil(config.normalize({ comment_templates = { t } }))
+  end)
   it("validates unique agent names and literal command arguments", function()
     assert.is_nil(config.normalize({ agents = "Scout" }))
     assert.is_nil(config.normalize({ agents = { { name = "Scout", command = "review" } } }))

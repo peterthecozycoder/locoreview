@@ -7,6 +7,7 @@ local card = require("locoreview.card")
 local git = require("locoreview.git")
 local diff_context = require("locoreview.diff_context")
 local style = require("locoreview.diff_style")
+local winbar = require("locoreview.winbar")
 local diff_render = require("locoreview.diff_render")
 local checkpoints = require("locoreview.checkpoints")
 local fs = require("locoreview.fs")
@@ -156,12 +157,13 @@ local function choose(items, prompt, callback)
 end
 
 local function save_action(path, item, operation, value)
-  local items, err = store.mutate(path, item, operation, value)
+  local items, result = store.mutate(path, item, operation, value)
   if not items then
-    ui.notify(err, vim.log.levels.ERROR)
+    ui.notify(result, vim.log.levels.ERROR)
     return false
   end
   require("locoreview.commands").refresh(items, path)
+  if operation == store.update then M.saved(result) end
   return true
 end
 
@@ -202,51 +204,7 @@ local function ready(item) return not state.active[item.id] and replies.pending(
 local function update_bar()
   if not M.is_open() or not state.layout.contexts then return end
   local row = vim.api.nvim_win_get_cursor(state.win)[1]
-  local ctx = state.layout.contexts[row] or {}
-  local width = vim.api.nvim_win_get_width(state.win)
-  local path = ctx.file or "Diff review"
-  local base = state.base and state.base .. "...HEAD" or "Working tree"
-  local count = #(state.registry_runs or {})
-  local active = count > 0 and (" (%d active)"):format(count) or ""
-  local function link(action, label)
-    return "%@v:lua.require'locoreview.pr_view'.show_" .. action .. "@" .. label .. "%T"
-  end
-  local right, available = "", width - 3
-  local function add(text, action, styled)
-    local size = vim.fn.strdisplaywidth(text) + 3
-    if available < size then return end
-    available = available - size
-    if action then styled = "%#LocoReviewAction#" .. link(action, text) .. "%*" end
-    right = " · " .. (styled or text:gsub("%%", "%%%%")) .. right
-  end
-  add((width < 70 or state.incremental) and "?" or "? Commands", "help")
-  if state.review then add(("%d/%d reviewed"):format(state.layout.reviewed, #state.review.full)) end
-  if state.incremental then add("Since last review") end
-  if vim.fn.strdisplaywidth(base) + 3 > available then base = state.base and "Branch" or "Working tree" end
-  add(base)
-  if state.needs_refresh then add("R refresh") end
-  if state.review and (state.review.extra or 0) > 0 then add(state.review.extra .. " outside full diff") end
-  if count > 0 then add("A Runs" .. active, "runs") end
-  available = available - vim.fn.strdisplaywidth(path)
-  if state.pending > 0 then add(state.pending .. " ready", "ready") end
-  if count == 0 then add("A Runs", "runs") end
-  add("H Assign", "handoff")
-  if ctx.placement then
-    if not state.layout.rows[row].unplaced then
-      add("go Open source")
-    elseif ctx.placement == "Needs reattachment" then
-      add("On replacement line press r")
-    else
-      add("D Checkout diff")
-    end
-    add(ctx.placement)
-  elseif ctx.index then
-    add(("%d/%d"):format(ctx.index, #state.layout.files))
-    local plus, minus = "+" .. ctx.added, "-" .. ctx.removed
-    add(plus .. " " .. minus, nil, "%#LocoReviewAddCount#" .. plus .. "%* %#LocoReviewDeleteCount#" .. minus .. "%*")
-  end
-  add(state.layout.open_count .. " open")
-  local bar = " %<" .. path:gsub("%%", "%%%%") .. "%=" .. right
+  local bar = winbar.render(state, row, vim.api.nvim_win_get_width(state.win))
   if vim.wo[state.win].winbar ~= bar then vim.wo[state.win].winbar = bar end
 end
 
@@ -277,7 +235,8 @@ local function draw_row(row)
     opts.virt_lines = {}
     local compact = state.compact and state.expanded ~= row
     for i, item in ipairs(items) do
-      card.append(opts.virt_lines, item, state.width, assignment(item), compact or (state.compact and i > 1))
+      local saved = state.saved == item
+      card.append(opts.virt_lines, item, state.width, assignment(item), compact or (state.compact and i > 1), saved)
     end
   else
     local label = assignment(state.layout.rows[row].comments[1])
@@ -553,6 +512,21 @@ local function front_card(entry)
   end
 end
 
+function M.saved(item)
+  if not M.is_open() then return end
+  local entry = state.layout.positions[item.id]
+  if not entry or entry.item ~= item or not state.layout.cards[entry.row] then return end
+  front_card(entry)
+  state.saved = item
+  draw_cards()
+  vim.defer_fn(function()
+    if state.saved == item then
+      state.saved = nil
+      draw_cards()
+    end
+  end, 900)
+end
+
 local function focus_entry(entry)
   local stacked = front_card(entry)
   local top = entry.first_row or entry.row
@@ -795,6 +769,23 @@ local function source_location(loc)
   return line, file
 end
 
+function M.show_files()
+  if not M.is_open() then return end
+  if state.files_win and vim.api.nvim_win_is_valid(state.files_win) then
+    return vim.api.nvim_set_current_win(state.files_win)
+  end
+  if #state.layout.files == 0 then return ui.notify("No changed files") end
+  local owner = state.win
+  state.files_win = require("locoreview.file_view").open(owner, state.layout, state.incremental, function(file)
+    local target = state.layout.file_rows[file]
+    if target and vim.api.nvim_win_is_valid(owner) then
+      vim.api.nvim_set_current_win(owner)
+      vim.api.nvim_win_set_cursor(owner, { target, 0 })
+      update_bar()
+    end
+  end)
+end
+
 local function attach_maps()
   vim.api.nvim_buf_create_user_command(state.buf, "ReviewReset", reset, { desc = "Clear marks for this comparison" })
   local bind
@@ -933,26 +924,7 @@ local function attach_maps()
     state.compact = not state.compact
     draw_cards()
   end, "Toggle compact comments")
-  map("F", function()
-    if #state.layout.files == 0 then return ui.notify("No changed files") end
-    local contexts = state.layout.contexts
-    local counts = {}
-    for _, entry in pairs(state.layout.positions) do
-      local header = state.layout.file_rows[entry.file]
-      if header and entry.item.status == "open" then counts[header] = (counts[header] or 0) + 1 end
-    end
-    vim.ui.select(state.layout.files, {
-      prompt = "Changed files",
-      format_item = function(row)
-        local file = contexts[row]
-        return diff_render.header(file) .. (" · %d open"):format(counts[row] or 0) .. diff_render.label(file.status)
-      end,
-    }, function(row)
-      if not row or not M.is_open() then return end
-      local target = state.layout.file_rows[contexts[row].file]
-      if target then vim.api.nvim_win_set_cursor(state.win, { target, 0 }) end
-    end)
-  end, "Pick a changed file")
+  map("F", M.show_files, "Review overview and changed files")
   map("m", function() mark(false) end, "Toggle file reviewed")
   map("M", function() mark(true) end, "Mark reviewed and advance")
   local function pair(key, label, move)
@@ -1105,7 +1077,7 @@ function M.refresh(items, incremental)
   state.review, state.needs_refresh = review, false
   if changed_context then
     saved = nil
-    for _, key in ipairs({ "handoff_win", "runs_win", "browser" }) do
+    for _, key in ipairs({ "handoff_win", "runs_win", "browser", "files_win" }) do
       if state[key] and vim.api.nvim_win_is_valid(state[key]) then vim.api.nvim_win_close(state[key], true) end
     end
     state.update_handoff = nil

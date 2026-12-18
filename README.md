@@ -26,11 +26,14 @@ Start Neovim in your repository. Agents are optional.
 1. Run `:ReviewPR` for staged and unstaged changes against HEAD, or
    `:ReviewPR origin/main` for committed branch changes since the merge base.
    Both exclude untracked files.
-2. Press `F` to jump to any file in the changed files list. Use `[f` and `]f` for
+2. Press `F` for the review overview. Use **Tab** to filter files, `/` to narrow
+   by path, and **Enter** to jump. Use `[f` and `]f` for
    previous and next file headers, or `[c` and `]c` for hunks.
    Inside a hunk, press `[x` for 10 more lines above or `]x` for 10 below.
    A count sets the number of lines, so `5]x` shows up to five more.
-3. Press `c` on a line, describe the issue, and optionally suggest a change.
+3. Press `c` on a line and describe the issue. **Tab** switches to the optional
+   requested change. Use **Ctrl-L** to label the comment or **Ctrl-P** to
+   [insert a template](doc/guide.md#comment-templates).
    **Ctrl-G** cycles priority, **Ctrl-S** saves, and **Ctrl-C** cancels.
    For [editor shortcuts](doc/guide.md#in-the-comment-editor), press **Esc** then `?`.
    Press `?` again to close help and `i` to resume typing.
@@ -58,8 +61,11 @@ Press `m` on a reviewed header to undo the mark and expand the patch.
 Files expand automatically when a refresh detects changes.
 Set `collapse_reviewed = false` in `setup()` to keep reviewed files expanded.
 
-The winbar counts reviewed files in the current diff. Headers and `F` show
-**Unreviewed**, **Reviewed**, or **Changed** after a subsequent edit.
+Click the reviewed count in the winbar or press `F` to see how many files
+remain, lines added and removed, and open comments by priority. Filter to
+**Needs review** to skip reviewed files or **Open comments** to revisit them.
+
+![Review overview with file status, line counts and open comments](doc/screenshots/files.png)
 
 Marks leave comments open. They persist across commits on the same branch.
 Neovim stores a private copy of each marked version under
@@ -111,7 +117,7 @@ to show or hide comment signs in source buffers.
 
 [See the comment browser and all thread actions](doc/guide.md#in-the-comment-browser)
 
-![Comment editor showing the line, priority, status, requested change, and save shortcuts](doc/screenshots/editor.png)
+![Comment editor with a code excerpt, Bug intent, high priority and a requested change](doc/screenshots/editor.png)
 
 ## Hand comments to an agent
 

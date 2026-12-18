@@ -18,6 +18,31 @@ M.defaults = {
   base_branch = nil,
   keymaps = true,
   default_severity = "medium",
+  comment_templates = {
+    {
+      name = "Missing test",
+      intent = "suggestion",
+      issue = "Which test would fail if this behavior regressed?",
+      requested_change = "Add a regression test for this case.",
+    },
+    {
+      name = "Unnecessary abstraction",
+      intent = "question",
+      issue = "What other caller needs this abstraction?",
+      requested_change = "Consider keeping the logic at the call site.",
+    },
+    {
+      name = "Hidden error",
+      intent = "question",
+      issue = "How will the caller distinguish a failure from an empty result?",
+    },
+    {
+      name = "Scope creep",
+      intent = "suggestion",
+      issue = "This change looks independent of the rest of the PR.",
+      requested_change = "Move it to a separate change.",
+    },
+  },
   default_author = nil,
   signs = {
     enabled = true,
@@ -75,6 +100,30 @@ function M.normalize(opts)
 
   if not types.SEVERITY[normalized.default_severity] then
     return nil, string.format("invalid default_severity: %s", tostring(normalized.default_severity))
+  end
+
+  if type(normalized.comment_templates) ~= "table" or not vim.islist(normalized.comment_templates) then
+    return nil, "comment_templates must be a list"
+  end
+  local template_names = {}
+  for _, template in ipairs(normalized.comment_templates) do
+    if
+      type(template) ~= "table"
+      or type(template.name) ~= "string"
+      or template.name:find("%c")
+      or util.trim(template.name) == ""
+      or template_names[template.name]
+    then
+      return nil, "each comment template needs a unique, single-line name"
+    end
+    template_names[template.name] = true
+    if type(template.issue) ~= "string" or util.trim(template.issue) == "" then
+      return nil, "comment template needs an issue"
+    end
+    if template.requested_change ~= nil and type(template.requested_change) ~= "string" then
+      return nil, "template requested_change must be a string"
+    end
+    if template.intent ~= nil and not types.INTENTS[template.intent] then return nil, "invalid template intent" end
   end
 
   if type(normalized.picker) ~= "table" then

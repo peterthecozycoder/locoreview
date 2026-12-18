@@ -8,7 +8,8 @@ local ui = require("locoreview.ui")
 local api = vim.api
 local fix_view = require("locoreview.fix_view")
 local pr = require("locoreview.pr_view")
-local ns = api.nvim_create_namespace("locoreview.comments")
+local panel = require("locoreview.panel")
+local intents = require("locoreview.types").INTENTS
 
 local function help(labels, more, item, all)
   local rows = {
@@ -50,7 +51,8 @@ end
 function M.open(path, location)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].filetype = "markdown"
+  local group = api.nvim_create_augroup("locoreview_comments_" .. buf, {})
+  panel.setup(group)
   local function layout()
     local width = math.max(1, math.min(96, vim.o.columns - 4))
     local height = math.max(1, math.min(26, vim.o.lines - 6))
@@ -62,12 +64,15 @@ function M.open(path, location)
       height = height,
       row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
       col = math.max(0, math.floor((vim.o.columns - width) / 2)),
-      footer = width >= 66 and " Enter Open source · e Edit · a Filter · ? Help · q Close "
-        or " Enter Source · ? Help · q Close ",
+      footer = panel.footer(
+        width >= 72 and { "Enter Source", "e Edit", "a Filter", "f Resolve/reopen", "? Help", "q Close" }
+          or { "Enter Source", "? Help", "q Close" }
+      ),
       footer_pos = "center",
     }
   end
   local win = api.nvim_open_win(buf, true, layout())
+  panel.focus(win, true)
   vim.wo[win].wrap = true
   vim.wo[win].linebreak = true
   vim.wo[win].cursorline = true
@@ -112,27 +117,27 @@ function M.open(path, location)
   local function resize()
     if not api.nvim_win_is_valid(win) then return end
     local cfg = layout()
+    local content_height = api.nvim_win_text_height(win, {}).all
+    cfg.height = math.min(cfg.height, math.max(5, content_height))
+    cfg.row = math.max(0, math.floor((vim.o.lines - cfg.height) / 2) - 1)
     local scope = location and string.format("%s:%d", location.file, location.line) or "Repository"
     local suffix = (" · %s · %d comment%s "):format(all and "All" or "Open", #visible, #visible == 1 and "" or "s")
-    if vim.fn.strdisplaywidth(scope .. suffix) + 1 > cfg.width then
-      scope = "…"
-        .. vim.fn.strcharpart(scope, math.max(0, vim.fn.strchars(scope) - math.floor((cfg.width - #suffix - 2) / 2)))
-    end
-    cfg.title, cfg.title_pos = " " .. scope .. suffix, "center"
+    scope = panel.tail(scope, cfg.width - vim.fn.strdisplaywidth(suffix) - 1)
+    cfg.title, cfg.title_pos = " " .. scope .. suffix, "left"
     api.nvim_win_set_config(win, cfg)
   end
   -- Help can have focus when the editor resizes.
-  local resize_id = api.nvim_create_autocmd("VimResized", { callback = resize })
+  api.nvim_create_autocmd("VimResized", { group = group, callback = resize })
   api.nvim_create_autocmd(
     "BufWipeout",
-    { buffer = buf, once = true, callback = function() api.nvim_del_autocmd(resize_id) end }
+    { buffer = buf, once = true, callback = function() api.nvim_del_augroup_by_id(group) end }
   )
   local function render()
     if not api.nvim_win_is_valid(win) then return end
     local current = selected()
     local cursor, next_row
     rows, starts, visible = {}, {}, {}
-    local lines, highlights = {}, {}
+    local lines, highlights, badges = {}, {}, {}
     local resolve = require("locoreview.anchor").source_resolver()
     for _, item in ipairs(items) do
       local file, line, target, side = visible_position(item, resolve)
@@ -140,8 +145,9 @@ function M.open(path, location)
         table.insert(visible, item)
         local first = #lines + 1
         table.insert(starts, first)
-        highlights[first] = "Title"
-        highlights[first + 1] = "Comment"
+        highlights[first] = "LocoReviewFile"
+        highlights[first + 1] = "LocoReviewSubtle"
+        badges[first + 1] = item.severity
         if initial == item.id or current and current.id == item.id and current.thread == item.thread then
           cursor = first
         end
@@ -152,26 +158,22 @@ function M.open(path, location)
           )
         table.insert(
           lines,
-          string.format(
-            "## %s · %s:%s%s",
-            item.id,
-            file,
-            range,
-            (side or target.line_ref) == "old" and " (removed)" or ""
-          )
+          string.format("%s   %s:%s%s", item.id, file, range, (side or target.line_ref) == "old" and " (removed)" or "")
         )
-        table.insert(lines, string.format("%s · %s priority", ui.statuses[item.status], item.severity))
+        local intent = item.intent and "  ·  " .. intents[item.intent] or ""
+        table.insert(lines, " " .. item.severity:upper() .. "   " .. ui.statuses[item.status] .. intent)
         table.insert(lines, "")
         vim.list_extend(lines, vim.split(item.issue, "\n", { plain = true }))
         if item.requested_change ~= "" then
-          vim.list_extend(lines, { "", "Requested change:" })
+          vim.list_extend(lines, { "", "Requested change" })
+          highlights[#lines] = "LocoReviewAction"
           vim.list_extend(lines, vim.split(item.requested_change, "\n", { plain = true }))
         end
         for index = #(item.replies or {}), 1, -1 do
           local reply = item.replies[index]
           local label = index == #item.replies and "Latest reply" or "Earlier reply"
           vim.list_extend(lines, { "", label .. " · " .. reply.date })
-          highlights[#lines] = index == #item.replies and "DiagnosticInfo" or "Comment"
+          highlights[#lines] = index == #item.replies and "LocoReviewHunk" or "LocoReviewSubtle"
           for _, reply_line in ipairs(replies.lines(reply)) do
             vim.list_extend(lines, vim.split(reply_line, "\n", { plain = true }))
           end
@@ -190,11 +192,18 @@ function M.open(path, location)
       }
     end
     vim.bo[buf].modifiable = true
+    for i, line in ipairs(lines) do
+      if line ~= "" then lines[i] = "  " .. line end
+    end
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false
-    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    for row, group in pairs(highlights) do
-      api.nvim_buf_set_extmark(buf, ns, row - 1, 0, { line_hl_group = group })
+    panel.clear(buf)
+    for row, hl in pairs(highlights) do
+      panel.line(buf, row, hl)
+    end
+    for row, severity in pairs(badges) do
+      panel.span(buf, row - 1, 2, 2 + #rows[row].id, "LocoReviewAction")
+      panel.span(buf, row, 2, 4 + #severity, "LocoReview" .. severity:gsub("^%l", string.upper))
     end
     resize()
     api.nvim_win_set_cursor(win, { cursor or next_row or (current and starts[#starts]) or 1, 0 })
@@ -281,7 +290,7 @@ function M.open(path, location)
   on_reply("gA", fix_view.compare, "Compare two saved excerpts")
   on_item("e", function(item)
     ui.edit_comment(item, function(fields) return mutate(item, store.update, fields) end)
-  end, "Edit comment, priority and status")
+  end, "Edit comment, intent and priority")
   on_item(
     "f",
     function(item) mutate(item, store.transition, item.status == "open" and "fixed" or "open") end,

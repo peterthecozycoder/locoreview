@@ -1,13 +1,16 @@
 local press = require("tests.helpers").press
 describe("comment editor", function()
-  local buf, win, submitted
-  before_each(function() submitted = nil end)
+  local buf, win, frame, submitted, select
+  before_each(function()
+    submitted, select = nil, vim.ui.select
+  end)
   after_each(function()
     vim.cmd("stopinsert")
-    if win and vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_close(win, true) end
+    vim.ui.select = select
+    if win and vim.api.nvim_win_is_valid(win) then press("<C-c>", buf) end
   end)
   local function open(item, save)
-    buf, win = require("locoreview.composer").open(
+    buf, win, frame = require("locoreview.composer").open(
       vim.tbl_extend("force", {
         file = "example.lua",
         line = 4,
@@ -22,7 +25,7 @@ describe("comment editor", function()
   local function keys(sequence)
     vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(sequence, true, false, true), "mx", false)
   end
-  local function title() return vim.api.nvim_win_get_config(win).title[1][1] end
+  local function metadata() return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(frame), 0, 1, false)[1] end
   local function help_text()
     press("?")
     local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
@@ -34,7 +37,8 @@ describe("comment editor", function()
     open()
     keys("iquery? <C-g>q<Esc>")
     assert.are.equal("query? q", vim.api.nvim_get_current_line())
-    assert.matches("High priority · Open", title(), 1, true)
+    assert.matches("HIGH", metadata())
+    assert.is_nil(metadata():find("Open"))
     local cursor = vim.api.nvim_win_get_cursor(win)
     local text = help_text()
     assert.matches("Ctrl-S", text, 1, true)
@@ -60,18 +64,51 @@ describe("comment editor", function()
     vim.o.columns = 60
     vim.api.nvim_exec_autocmds("VimResized", {})
     press("<C-t>")
-    local cfg = vim.api.nvim_win_get_config(win)
+    local cfg = vim.api.nvim_win_get_config(frame)
+    local footer = require("tests.helpers").footer(frame)
     vim.o.columns = columns
     assert.is_true(cfg.width <= 58)
-    assert.is_true(vim.fn.strdisplaywidth(cfg.title[1][1]) <= cfg.width)
-    assert.matches("5–9", cfg.title[1][1], 1, true)
-    assert.matches("Medium priority · Resolved", cfg.title[1][1], 1, true)
-    local footer = cfg.footer[1][1]
+    local title = cfg.title[1][1] .. cfg.title[2][1]
+    assert.is_true(vim.fn.strdisplaywidth(title) <= cfg.width)
+    assert.matches("5–9", title, 1, true)
+    assert.matches("Resolved.*MEDIUM", metadata())
     assert.is_true(vim.fn.strdisplaywidth(footer) <= cfg.width)
     for _, key in ipairs({ "Ctrl-S", "Ctrl-C", "? Help" }) do
       assert.matches(key, footer, 1, true)
     end
     assert.matches("Ctrl-T", help_text(), 1, true)
+  end)
+  it("switches fields while typing and keeps Markdown headings literal", function()
+    open({ anchor = { selected = { "return x" } } })
+    local display = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(frame), 0, -1, false)
+    assert.matches("return x", table.concat(display, "\n"))
+    keys("iProblem<CR>## Requested change (optional)<Tab>Fix<S-Tab><Esc>")
+    assert.are.equal(win, vim.api.nvim_get_current_win())
+    press("<C-s>")
+    assert.are.equal("Problem\n## Requested change (optional)", submitted.issue)
+    assert.are.equal("Fix", submitted.requested_change)
+    assert.is_false(vim.api.nvim_win_is_valid(frame))
+  end)
+  it("appends a template without losing text, intent, or priority", function()
+    open({ issue = "My note", requested_change = "My fix", severity = "low" })
+    press("<C-l>")
+    vim.ui.select = function(list, _, choose) choose(list[1]) end
+    press("<C-p>")
+    press("<Tab>")
+    press("<C-s>")
+    assert.are.equal("question", submitted.intent)
+    assert.are.equal("low", submitted.severity)
+    assert.matches("^My note\n\nWhich test", submitted.issue)
+    assert.matches("^My fix\n\nAdd a regression", submitted.requested_change)
+  end)
+  it("ignores a delayed template selection after discard", function()
+    open()
+    local choose
+    vim.ui.select = function(_, _, callback) choose = callback end
+    press("<C-p>")
+    press("<C-c>")
+    choose({ issue = "Too late" })
+    assert.is_nil(submitted)
   end)
   it("saves a multiline comment with no required suggestion", function()
     open()
@@ -124,7 +161,7 @@ describe("comment editor", function()
     press("<C-s>", buf)
     assert.is_true(vim.api.nvim_win_is_valid(win))
     assert.are.same({ 1, 4 }, vim.api.nvim_win_get_cursor(win))
-    assert.matches("High priority · Resolved", title(), 1, true)
+    assert.matches("Resolved.*HIGH", metadata())
     press("<C-s>")
     assert.are.same({ issue = "Keep me", requested_change = "Retry", severity = "high", status = "fixed" }, submitted)
   end)

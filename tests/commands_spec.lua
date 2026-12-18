@@ -59,7 +59,12 @@ describe("review commands", function()
   end)
   it("accepts a range on the same command", function()
     vim.cmd("2,4ReviewAdd")
-    assert.matches("README.md:2–4", vim.api.nvim_win_get_config(0).title[1][1], 1, true)
+    local location
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      local title = vim.api.nvim_win_get_config(win).title
+      if title then location = title[2][1] end
+    end
+    assert.matches("README.md:2–4", location, 1, true)
     vim.api.nvim_buf_set_lines(0, 0, 1, false, { "A range comment" })
     press("<C-s>")
     local item = require("locoreview.store").load(path)[1]

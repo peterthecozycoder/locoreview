@@ -83,6 +83,8 @@ function M.update(items, id, fields)
       for key, value in pairs(fields or {}) do
         if key ~= "thread" then item[key] = value end
       end
+      -- An omitted intent leaves it unchanged. An empty value clears the label.
+      if item.intent == "" then item.intent = nil end
       item.updated_at = util.now_utc()
       local validated, err = types.new_item(item)
       if not validated then return nil, err end

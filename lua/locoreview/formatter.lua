@@ -41,6 +41,7 @@ function M.format(items)
     table.insert(lines, "end_line: " .. (item.end_line and tostring(item.end_line) or ""))
     if item.anchor then table.insert(lines, "anchor: " .. vim.json.encode(item.anchor)) end
     if item.line_ref == "old" then table.insert(lines, "line_ref: old") end
+    if item.intent then table.insert(lines, "intent: " .. item.intent) end
     table.insert(lines, "severity: " .. tostring(item.severity or ""))
     table.insert(lines, "status: " .. tostring(item.status or ""))
     table.insert(lines, "author: " .. (item.author or ""))

@@ -1,10 +1,13 @@
 local M = {}
 local replies = require("locoreview.replies")
+local intents = require("locoreview.types").INTENTS
 local statuses = require("locoreview.ui").statuses
 
 -- Virtual lines ignore 'wrap'. Measure terminal cells so borders also align
 -- for wide characters, and expand tabs before computing the padding.
-function M.append(lines, item, width, assignment, compact)
+function M.append(lines, item, width, assignment, compact, saved)
+  local labels = item.intent and " · " .. intents[item.intent] or ""
+  if saved then labels = labels .. " · ✓ Saved" end
   if compact then
     local reply = replies.latest(item)
     local outcome = reply and (" · " .. replies.label(reply)) or ""
@@ -12,7 +15,7 @@ function M.append(lines, item, width, assignment, compact)
     local text = ("  ▸ %s · %s · %s%s%s · %s"):format(
       item.id,
       statuses[item.status],
-      item.severity,
+      item.severity .. labels,
       outcome,
       assignment or "",
       summary:gsub("%s+", " ")
@@ -62,10 +65,13 @@ function M.append(lines, item, width, assignment, compact)
     end
   end
   local function border(left, right)
-    table.insert(lines, { { "  ", "Normal" }, { left .. string.rep("─", inner + 2) .. right, "LocoReviewBorder" } })
+    table.insert(lines, {
+      { "  ", "Normal" },
+      { left .. string.rep("─", inner + 2) .. right, saved and "LocoReviewFocus" or "LocoReviewBorder" },
+    })
   end
   border("╭", "╮")
-  local header = statuses[item.status] .. " · " .. item.id .. (assignment or "")
+  local header = statuses[item.status] .. " · " .. item.id .. labels .. (assignment or "")
   local badge = " " .. item.severity:upper() .. " "
   if vim.fn.strdisplaywidth(header) + #badge < inner then
     row(header, "LocoReviewLabel", badge)

@@ -15,6 +15,8 @@ M.SEVERITY = {
   high = "high",
 }
 
+M.INTENTS = { question = "Question", suggestion = "Suggestion", bug = "Bug", nit = "Nit" }
+
 M.VALID_TRANSITIONS = {
   open = {
     fixed = true,
@@ -45,6 +47,7 @@ local function is_severity(value) return type(value) == "string" and M.SEVERITY[
 ---@field end_line? integer
 ---@field line_ref "old"|"new"
 ---@field anchor? Locoreview.Anchor
+---@field intent? "question"|"suggestion"|"bug"|"nit"
 ---@field severity "low"|"medium"|"high"
 ---@field status "open"|"fixed"|"blocked"|"wontfix"
 ---@field issue string
@@ -69,6 +72,7 @@ function M.new_item(fields)
   local line = tonumber(fields.line)
   if not line or line < 1 or line % 1 ~= 0 then return nil, "missing required field: line" end
 
+  if fields.intent ~= nil and not M.INTENTS[fields.intent] then return nil, "invalid comment intent" end
   if not is_severity(fields.severity) then return nil, "missing or invalid required field: severity" end
 
   if not is_status(fields.status) then return nil, "missing or invalid required field: status" end
@@ -107,6 +111,7 @@ function M.new_item(fields)
     line_ref = line_ref,
     end_line = tonumber(fields.end_line),
     severity = fields.severity,
+    intent = fields.intent,
     status = fields.status,
     issue = fields.issue,
     requested_change = fields.requested_change or "",

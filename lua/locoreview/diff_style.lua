@@ -20,17 +20,23 @@ function M.setup()
     attrs.default = true
     vim.api.nvim_set_hl(0, "LocoReview" .. name, attrs)
   end
+  local panel = blend(bg, fg, 0.055)
   for kind, diagnostic in pairs({ Add = "DiagnosticOk", Delete = "DiagnosticError" }) do
     local accent = colors(kind == "Add" and "Added" or "Removed").fg or colors(diagnostic).fg or fg
     local diff = colors("Diff" .. kind)
     define(kind, { bg = blend(bg, accent, 0.14), ctermbg = diff.ctermbg })
     define(kind .. "Text", { bg = blend(bg, accent, 0.34), ctermbg = diff.ctermbg, bold = true })
+    define("Bar" .. kind, { fg = accent, bg = panel, bold = true, ctermfg = colors(diagnostic).ctermfg })
     define(kind .. "Count", { fg = accent, bold = true, ctermfg = colors(diagnostic).ctermfg })
     define(kind .. "Gutter", { fg = accent, bg = blend(bg, accent, 0.22), bold = true, ctermbg = diff.ctermbg })
   end
 
-  local panel = blend(bg, fg, 0.055)
   local info = colors("DiagnosticInfo")
+  define("BarFile", { bg = panel, fg = fg, bold = true })
+  define(
+    "BarMode",
+    { bg = blend(panel, info.fg or fg, 0.10), fg = blend(fg, info.fg or fg, 0.42), ctermfg = info.ctermfg }
+  )
   define("File", { bg = blend(bg, fg, 0.10), fg = fg, bold = true })
   define("Hunk", { bg = blend(bg, info.fg or fg, 0.08), fg = blend(fg, info.fg or fg, 0.65), ctermfg = info.ctermfg })
   define("Action", { fg = info.fg, ctermfg = info.ctermfg, bold = true })
@@ -134,6 +140,11 @@ local function highlight_side(buf, ns, path, lines, rows)
       end
     end
   end
+end
+
+-- The editor keeps one metadata row above the indented excerpt.
+function M.excerpt(buf, ns, path, lines)
+  if #lines > 0 then pcall(highlight_side, buf, ns, path, lines, vim.fn.range(2, #lines + 1)) end
 end
 
 function M.syntax(buf, ns, rendered)

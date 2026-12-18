@@ -10,7 +10,7 @@ Start Neovim inside your Git repository. For this walkthrough, use a tracked fil
 
 1. Run `:ReviewPR`. Press `F` and select the file you changed.
 2. Press `]c` to reach a hunk. Move to a changed line and press `c`.
-3. Write the issue above **Requested change (optional)**. Add a suggested fix below the heading if useful. Press **Ctrl-S** to save.
+3. Type the issue. Press **Tab** to add a requested change if useful. Press **Ctrl-S** from either field to save.
 4. Press `K` on that line to read the comment. Press `q` to return to the diff.
 5. Press `M` to mark the file reviewed and move to the next file needing review. Press `q` to close the diff.
 
@@ -39,7 +39,7 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 
 | Key | What happens |
 | --- | --- |
-| `F` | Pick any file in this diff, including binary files. The list shows paths, line counts, open comments and review status. |
+| `F` | Open the [review overview](#review-overview) and jump to a file, including binary files. |
 | `[f` / `]f` | Jump to the previous or next file header. From inside a patch, `[f` first lands on that file's header. |
 | `[u` / `]u` | Skip reviewed files and visit the previous or next **Unreviewed** or **Changed** file. |
 | `[c` / `]c` | Jump between hunks, even after expanding the lines between them. |
@@ -51,6 +51,18 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 | `C` | Toggle compact cards. Only the focused card expands in compact mode. |
 | `R` | Refresh the diff after editing files. |
 | `q` | Close the review. Reopen the same comparison to resume. |
+
+### Review overview
+
+The top bar shows your comparison, current file and its line changes on the left. The right side shows open comments, high-priority issues, shortcuts and review progress as space allows. In narrow splits, the bar shortens long paths from the left.
+
+Press `F` or click the progress meter, open count or high-priority count. The overview starts on the current file. It shows files left to review, additions and deletions in the current comparison, and open comments by priority. In **Since last review**, the file list and line counts reflect that smaller diff. The open count includes threads outside the listed files.
+
+![Review overview with remaining files, open priorities and review filters](screenshots/files.png)
+
+- **Tab** cycles between **All**, **Needs review** and **Open comments**. A reviewed file can still have open comments.
+- `/` filters by a case-insensitive substring of the full path. Submit an empty path to clear the filter.
+- Use `j` and `k` to move and **Enter** to jump. Press `q` or **Esc** to return without moving.
 
 ### Track your progress
 
@@ -106,13 +118,18 @@ Use your configured Neovim leader key for `<leader>`. With the default Neovim le
 
 ### In the comment editor
 
-The editor opens in Insert mode. Write the issue above **Requested change (optional)**. Leave the heading in place and type any suggested fix below it. The title shows the file, line or range, draft priority and status. New comments start **Open**.
+The editor opens in Insert mode with the cursor in **Issue**. When available, the editor shows up to three lines of the original code excerpt. Press **Tab** to add a **Requested change**. Both fields support multiline Markdown and have separate undo histories. New comments start **Open**.
+
+Intent describes the kind of feedback. Priority describes its urgency. For example, you can ask a high-priority question. Leave the intent at **Comment** for an unlabeled note. The saved label appears on the diff card and in the comment browser.
 
 ![Comment editor showing a high priority open comment and a suggested fix](screenshots/editor.png)
 
 | Key | Mode | What happens |
 | --- | --- | --- |
 | **Ctrl-S** | Insert or Normal | Save the comment and close the editor. |
+| **Tab** / **Shift-Tab** | Insert or Normal | Switch between Issue and Requested change. |
+| **Ctrl-L** | Insert or Normal | Cycle through Question, Suggestion, Bug, Nit and back to Comment. |
+| **Ctrl-P** | Insert or Normal | Insert a [comment template](#comment-templates). |
 | **Ctrl-G** | Insert or Normal | Cycle priority through Low, Medium and High. |
 | **Ctrl-T** | Insert or Normal, existing comments only | Cycle status through Open, Resolved, Blocked and Won’t fix. |
 | **Ctrl-C** | Insert or Normal | Discard the draft, including any priority and status changes. |
@@ -131,7 +148,7 @@ The title shows where you are, which filter is active and how many comments are 
 - **One line** opens with `K` in the diff or `:ReviewShow` in source. It starts on **All**, including resolved threads. Changing the filter here lasts until you close the browser.
 - **Repository** opens with `L` in the diff or `:ReviewList` from any buffer in the checkout. It starts on **Open** and remembers your last filter.
 
-![Repository browser showing two open threads, their priorities, requested changes and the latest agent reply](screenshots/comments.png)
+![Repository browser showing two open threads with their priorities, intents and requested changes](screenshots/comments.png)
 
 | Key | What happens |
 | --- | --- |
@@ -272,12 +289,30 @@ With lazy.nvim, put the settings below in `opts`. With another plugin manager, p
 | `review_file` | `"review.md"` | Choose a path relative to the repository root or an absolute path. |
 | `collapse_reviewed` | `true` | Set to `false` to keep reviewed patches expanded. |
 | `ignore_whitespace` | `false` | Hide whitespace-only changes in both diff views. |
+| `comment_templates` | Four [built-in templates](#comment-templates) | Replace the list or use `{}` to disable the template shortcut. |
 | `default_severity` / `default_author` | `"medium"` / unset | Set the priority and author for new comments. |
 | `keymaps` | `true` | Set to `false` to turn off global shortcuts, or override `add`, `add_range`, `show`, `list` and `pr`. Commands and local view shortcuts still work. |
 | `signs` | `{ enabled = true, priority = 20 }` | Control comment markers in source files. |
 | `picker` | `{ enabled = true, backend = "auto" }` | Configure `p`. Auto tries Telescope, fzf-lua, Snacks, then `vim.ui.select`. Force `telescope`, `fzf_lua` or `snacks`, or use `none` for `vim.ui.select`. Set `enabled = false` to disable `p`. |
 | `diff_only` / `base_branch` | `false` / automatic | Restrict source-file comments to lines changed in the committed branch diff against the chosen base. This setting does not choose the base for `:ReviewPR`. |
 | `agents` | Codex, Cursor, Claude | Replace the preset list with your own commands. |
+
+### Comment templates
+
+Press **Ctrl-P** in the editor to choose **Missing test**, **Unnecessary abstraction**, **Hidden error** or **Scope creep**. A template appends text to the relevant fields, keeps your priority and fills in the intent only when the comment is unlabeled. Edit the draft before saving with **Ctrl-S**.
+
+To replace the built-ins, add `comment_templates` to your setup options. Each entry needs a unique single-line `name` and an `issue`. Both `requested_change` and `intent` are optional. Valid intents are `question`, `suggestion`, `bug` and `nit`.
+
+```lua
+comment_templates = {
+  {
+    name = "Existing callers",
+    intent = "question",
+    issue = "What happens when an existing caller omits this argument?",
+    requested_change = "Add a test for the original call signature.",
+  },
+},
+```
 
 ### Custom agents
 

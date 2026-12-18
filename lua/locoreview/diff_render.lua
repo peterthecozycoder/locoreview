@@ -36,6 +36,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
     reattachable = {},
     open_rows = {},
     open_count = 0,
+    priorities = { high = 0, medium = 0, low = 0 },
   }
   local lines, highlights, rows_by_side = {}, {}, {}
   local context
@@ -201,6 +202,8 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
   for _, entry in pairs(layout.positions) do
     if entry.item.status == "open" then
       layout.open_count = layout.open_count + 1
+      local level = entry.item.severity or "medium"
+      layout.priorities[level] = layout.priorities[level] + 1
       if not seen[entry.row] then table.insert(layout.open_rows, entry.row) end
       seen[entry.row] = true
     end
