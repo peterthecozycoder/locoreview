@@ -21,6 +21,7 @@ end
 -- consume a separator or move text into the other field.
 local function field(text)
   local buf = scratch()
+  vim.b[buf].completion = false -- Keep blink.cmp from covering the / and @ menus.
   vim.bo[buf].filetype = "markdown"
   api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text or "", "\n", { plain = true }))
   return { buf = buf }
