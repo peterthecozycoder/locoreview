@@ -75,14 +75,17 @@ function M.render(state, row, columns)
     if reserve(short, 3) then base = paint("BarMode", " " .. short .. " ") .. paint("Card", " ") end
   end
 
-  local counts = ""
-  local function badge(n, label, group, action)
+  local function badge(n, label)
     local text = (" %d %s "):format(n, label)
-    if n > 0 and reserve(text, 1) then counts = counts .. link(action, paint(group, text)) .. paint("Card", " ") end
+    if n > 0 and reserve(text, 1) then return text end
+    return ""
   end
-  badge(state.pending, "ready", "Low", "ready")
-  badge(layout.open_count, "open", "BarMode", "files")
-  badge(layout.priorities.high, "high", "High", "files")
+  local ready = badge(state.pending, "ready")
+  local open = badge(layout.open_count, "open")
+  local high = badge(layout.priorities.high, "high")
+  local function count(text, group, action)
+    return text ~= "" and (link(action, paint(group, text)) .. paint("Card", " ")) or ""
+  end
 
   local filter, short, long = ""
   if state.filter ~= nil then
@@ -104,10 +107,11 @@ function M.render(state, row, columns)
     end
   end
 
-  local assign = ""
-  if reserve("H Assign", 2) then assign = shortcut("handoff", "H", " Assign") .. gap end
-  if help ~= "" and reserve(" Commands") then help = gap .. shortcut("help", "?", " Commands") end
+  local handoff = ""
+  if reserve("H Handoff", 2) then handoff = shortcut("handoff", "H", " Handoff") .. gap end
+  if help ~= "" and reserve(" Help") then help = gap .. shortcut("help", "?", " Help") end
   if active == 0 and reserve("A Runs", 2) then runs = shortcut("runs", "A", " Runs") .. gap end
+  if high ~= "" and reserve(" priority") then high = high .. "priority " end
   if filter ~= "" and reserve(long, -#short) then filter = shortcut("whitespace", "W", " " .. long) .. gap end
   if progress ~= "" then
     local meter = ""
@@ -116,7 +120,7 @@ function M.render(state, row, columns)
       meter = paint("BarAdd", " " .. string.rep("━", done)) .. paint("Border", string.rep("━", 6 - done))
     end
     progress = link("files", paint("Label", "F") .. meter .. paint("BarFile", progress))
-    if (assign ~= "" or runs ~= "") and reserve("│ ") then progress = paint("Border", "│ ") .. progress end
+    if (handoff ~= "" or runs ~= "") and reserve("│ ") then progress = paint("Border", "│ ") .. progress end
   end
 
   if ctx.index and #layout.files > 1 then
@@ -137,9 +141,11 @@ function M.render(state, row, columns)
     .. paint("Card", " ")
     .. "%="
     .. notice
-    .. counts
+    .. count(ready, "Low", "ready")
+    .. count(open, "BarMode", "files")
+    .. count(high, "High", "files")
     .. filter
-    .. assign
+    .. handoff
     .. runs
     .. progress
     .. help

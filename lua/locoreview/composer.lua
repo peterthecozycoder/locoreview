@@ -105,9 +105,9 @@ function M.open(item, on_submit)
     last_layout = dimensions
     local title = item.id and "Edit " .. item.id or "New comment"
     local hints = { "Ctrl-S Save" }
-    if width >= 58 then table.insert(hints, "Tab Switch") end
-    if #templates > 0 and width >= 68 then table.insert(hints, "@ Template") end
-    if width >= 44 then table.insert(hints, "Ctrl-C Cancel") end
+    if width >= 60 then table.insert(hints, "Tab Next field") end
+    if #templates > 0 and width >= 73 then table.insert(hints, "@ Template") end
+    if width >= 44 then table.insert(hints, "Ctrl-C Discard") end
     table.insert(hints, "Esc ? Help")
     local cfg = {
       relative = "editor",
@@ -140,7 +140,7 @@ function M.open(item, on_submit)
     local priority = " " .. severity:upper() .. " "
     local full = width >= 80 or not status and width >= 58
     local intent_label = intents[intent] or "Comment"
-    local meta = "  " .. intent_label .. (full and "  / Intent" or width >= 44 and "  /" or "")
+    local meta = "  " .. intent_label .. (full and "  / Type" or width >= 44 and "  /" or "")
     if status then
       meta = meta .. "    " .. ui.statuses[status] .. (full and "  Ctrl-T Status" or width >= 44 and "  ^T" or "")
     end
@@ -152,7 +152,7 @@ function M.open(item, on_submit)
       lines[i + 1] = " " .. selected[i]
     end
     local first, second = preview + 2, preview + 3 + a
-    lines[first], lines[second] = "  Issue", "  Requested change  ·  optional"
+    lines[first], lines[second] = "  Comment", "  Suggested change  ·  optional"
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false
@@ -160,7 +160,7 @@ function M.open(item, on_submit)
     panel.line(buf, 1, "LocoReviewFile")
     panel.span(buf, 1, 2, 2 + #intent_label, "LocoReviewAction")
     local slash = lines[1]:find("/", 1, true)
-    if slash then panel.span(buf, 1, slash - 1, slash + (full and #" Intent" or 0), "LocoReviewSubtle") end
+    if slash then panel.span(buf, 1, slash - 1, slash + (full and #" Type" or 0), "LocoReviewSubtle") end
     for start, stop in lines[1]:gmatch("()Ctrl%-%u %a+()") do
       panel.span(buf, 1, start - 1, stop - 1, "LocoReviewSubtle")
     end
@@ -179,7 +179,7 @@ function M.open(item, on_submit)
     require("locoreview.diff_style").excerpt(buf, panel.ns, item.file, code)
     panel.line(buf, first, "LocoReviewHunk")
     panel.line(buf, second, "LocoReviewHunk")
-    panel.span(buf, second, #"  Requested change", #lines[second], "LocoReviewSubtle")
+    panel.span(buf, second, #"  Suggested change", #lines[second], "LocoReviewSubtle")
     local function place(input, label, size)
       local opts = {
         relative = "editor",
@@ -208,7 +208,7 @@ function M.open(item, on_submit)
     if intent ~= "" or item.intent then fields.intent = intent end
     if fields.issue == "" then
       api.nvim_set_current_win(issue.win)
-      return ui.notify("Describe the issue before saving", vim.log.levels.WARN)
+      return ui.notify("Write a comment before saving", vim.log.levels.WARN)
     end
     if on_submit(fields) then close() end
   end
@@ -241,7 +241,7 @@ function M.open(item, on_submit)
     intent = choice.value
     layout()
   end
-  local sources = { ["/"] = { title = "Intent", items = intent_choices, accept = apply_intent } }
+  local sources = { ["/"] = { title = "Type", items = intent_choices, accept = apply_intent } }
   if #templates > 0 then sources["@"] = { title = "Templates", items = templates, accept = apply_template } end
 
   layout()
@@ -260,8 +260,8 @@ function M.open(item, on_submit)
     local map = require("locoreview.help").attach(input.win, "Comment editor", rows, frame)
     local both = { "n", "i" }
     map("<C-s>", submit, "Save and close", both)
-    map("<Tab>", switch, "Switch field", both)
-    map("<S-Tab>", switch, "Switch field", both)
+    map("<Tab>", switch, "Next field", both)
+    map("<S-Tab>", switch, "Previous field", both)
     if #templates > 0 then map("<C-p>", template, "Insert template", both) end
     map("<C-g>", function()
       severity = next_priority[severity]
@@ -275,7 +275,7 @@ function M.open(item, on_submit)
     end
     map("<C-c>", close, "Discard draft", both)
     table.insert(rows, { "Insert mode" })
-    table.insert(rows, { "/", "Set intent" })
+    table.insert(rows, { "/", "Set comment type" })
     if sources["@"] then table.insert(rows, { "@", "Find template" }) end
     input.dismiss = require("locoreview.completion").attach(input, sources, group)
     table.insert(rows, { "Esc", "Normal mode" })

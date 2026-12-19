@@ -42,8 +42,8 @@ describe("PR review", function()
   it("advertises commands and opens a bottom panel without moving the diff cursor", function()
     local owner = vim.api.nvim_get_current_win()
     local hint = vim.api.nvim_eval_statusline(vim.wo[owner].winbar, { winid = owner, use_winbar = true })
-    assert.matches("? Commands", hint.str, 1, true)
-    assert.matches("H Assign", hint.str, 1, true)
+    assert.matches("? Help", hint.str, 1, true)
+    assert.matches("H Handoff", hint.str, 1, true)
     vim.api.nvim_win_set_cursor(owner, { 4, 0 })
     press("?")
     local panel = vim.api.nvim_get_current_win()
@@ -57,12 +57,12 @@ describe("PR review", function()
     for _, action in ipairs({
       "Add comment",
       "View threads on this line",
-      "Assign comments to an agent",
+      "Open agent handoff",
       "Open source at cursor",
       "[c / ]c",
       "Previous / next hunk",
       "Show changes since last review",
-      "Toggle file reviewed",
+      "Mark / unmark reviewed",
       "Close review",
     }) do
       assert.matches(action, text, 1, true)
@@ -216,7 +216,7 @@ describe("PR review", function()
     assert.are_not.equal(owner, vim.api.nvim_get_current_win())
     assert.are.equal(initial, vim.fn.getreg("+"))
     keys("ajj<Space>j<Space>a")
-    assert.matches("2 of 4 selected · 2 individual", vim.api.nvim_win_get_config(0).title[1][1], 1, true)
+    assert.matches("2 of 4 selected · 2 exceptions", vim.api.nvim_win_get_config(0).title[1][1], 1, true)
     keys("a<Tab>")
     local preview = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
     keys("<Tab><C-s>")
@@ -341,7 +341,7 @@ describe("PR review", function()
     save_comments({ { severity = "high", issue = "Check 界", requested_change = "Return early" } })
     local text = cards_at(4)
     assert.matches("HIGH +│", text)
-    assert.matches("Requested change[^\n]*\n[^\n]*Return early", text)
+    assert.matches("Suggested change[^\n]*\n[^\n]*Return early", text)
     local lines = vim.split(text, "\n")
     for _, line in ipairs(lines) do
       assert.are.equal(vim.fn.strdisplaywidth(lines[1]), vim.fn.strdisplaywidth(line))

@@ -158,9 +158,7 @@ function M.report_header(run)
   local model = run.model or run.configured_model
   if model or run.resumed_from then
     local label = model and ((run.model and "Model  " or "Configured model  ") .. model) or ""
-    if run.resumed_from then
-      label = label .. (model and " · " or "") .. "Continued from #" .. run.resumed_from
-    end
+    if run.resumed_from then label = label .. (model and " · " or "") .. "Continued from #" .. run.resumed_from end
     table.insert(lines, " " .. label)
     table.insert(lines, "")
   end

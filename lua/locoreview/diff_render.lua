@@ -20,7 +20,7 @@ function M.unplaced_label(item)
   return "Needs reattachment"
 end
 
-M.labels = { unreviewed = "○ Unreviewed", reviewed = "✓ Reviewed", changed = "↻ Changed" }
+M.labels = { unreviewed = "○ Unreviewed", reviewed = "✓ Reviewed", changed = "↻ Changed since review" }
 M.colors = { reviewed = "DiagnosticOk", changed = "DiagnosticWarn", unreviewed = "LocoReviewSubtle" }
 local kinds = {
   added = { "  ◆ New", "DiagnosticOk" },
@@ -45,7 +45,7 @@ function M.header(ctx, folded)
   part("  +" .. ctx.added, "LocoReviewAddCount")
   part(" -" .. ctx.removed, "LocoReviewDeleteCount")
   if ctx.open > 0 then part("  · " .. ctx.open .. " open", "LocoReviewAction") end
-  if ctx.high > 0 then part("  " .. ctx.high .. " high", "LocoReviewHigh") end
+  if ctx.high > 0 then part("  " .. ctx.high .. " high priority", "LocoReviewHigh") end
   return parts
 end
 

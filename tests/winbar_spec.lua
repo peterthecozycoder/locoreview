@@ -27,7 +27,7 @@ describe("review winbar", function()
   it("separates file stats, review counts, actions and progress", function()
     local bar = render(140)
     assert.matches(
-      "Working tree.*query.lua.*%+4 %-2.*2 open.*1 high.*H Assign.*A Runs.*1/3 reviewed.*%? Commands",
+      "Working tree.*query.lua.*%+4 %-2.*2 open.*1 high priority.*H Handoff.*A Runs.*1/3 reviewed.*%? Help",
       bar.str
     )
     local highlights = {}

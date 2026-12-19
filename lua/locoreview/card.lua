@@ -81,7 +81,7 @@ function M.append(lines, item, width, assignment, compact, saved)
   if item.status == "open" or item.status == "blocked" or item.status == "fixed" then
     body(item.issue, "LocoReviewCard")
     if item.requested_change ~= "" then
-      body("Requested change", "LocoReviewLabel")
+      body("Suggested change", "LocoReviewLabel")
       body(item.requested_change, "LocoReviewCard")
     end
   end

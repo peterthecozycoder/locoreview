@@ -166,7 +166,7 @@ function M.open(path, location)
         table.insert(lines, "")
         vim.list_extend(lines, vim.split(item.issue, "\n", { plain = true }))
         if item.requested_change ~= "" then
-          vim.list_extend(lines, { "", "Requested change" })
+          vim.list_extend(lines, { "", "Suggested change" })
           highlights[#lines] = "LocoReviewAction"
           vim.list_extend(lines, vim.split(item.requested_change, "\n", { plain = true }))
         end
@@ -292,7 +292,7 @@ function M.open(path, location)
   on_reply("gA", fix_view.compare, "Compare two saved excerpts")
   on_item("e", function(item)
     ui.edit_comment(item, function(fields) return mutate(item, store.update, fields) end)
-  end, "Edit comment, intent and priority")
+  end, "Edit comment, type and priority")
   on_item(
     "f",
     function(item) mutate(item, store.transition, item.status == "open" and "fixed" or "open") end,

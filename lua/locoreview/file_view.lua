@@ -10,8 +10,10 @@ function M.open(owner, layout, incremental, jump)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   local added, removed, remaining, outside = 0, 0, 0, layout.open_count
+  local label_width = 15
   for _, header in ipairs(layout.files) do
     local file = layout.contexts[header]
+    if file.status == "changed" then label_width = vim.fn.strdisplaywidth(labels.changed) + 2 end
     outside = outside - file.open
     if file.status ~= "reviewed" then remaining = remaining + 1 end
     added, removed = added + file.added, removed + file.removed
@@ -66,14 +68,15 @@ function M.open(owner, layout, incremental, jump)
         if ctx.file == current then target = #lines end
         local status = labels[ctx.status] or ""
         local compact = width < 64
+        local status_width = compact and 3 or label_width
         if compact then status = vim.fn.strcharpart(status, 0, 1) end
         local plus, minus = ("  +%d"):format(ctx.added), (" -%d"):format(ctx.removed)
         local open = count > 0 and count .. " open" or "–"
         local stats = width >= 43
         local cells =
-          math.max(1, width - (compact and 6 or 17) - (stats and (math.max(#plus, 7) + math.max(#minus, 7) + 10) or 0))
+          math.max(1, width - status_width - 2 - (stats and (math.max(#plus, 7) + math.max(#minus, 7) + 10) or 0))
         part("  ")
-        part(panel.pad(status, compact and 3 or 15), colors[ctx.status])
+        part(panel.pad(status, status_width), colors[ctx.status])
         part(panel.pad(panel.tail(ctx.file, cells), cells), "LocoReviewStrong")
         if stats then
           part(("%7s"):format(plus), "LocoReviewAddCount")

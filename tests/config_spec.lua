@@ -29,15 +29,41 @@ describe("review config", function()
     assert.is_nil(config.normalize({ collapse_reviewed = "yes" }))
   end)
 
-  it("replaces comment templates and validates intent and fields", function()
+  it("appends custom comment templates after the built-ins by default", function()
+    local defaults = config.normalize({})
+    assert.is_true(defaults.builtin_comment_templates)
+    assert.are.same(defaults.comment_templates, config.normalize({ comment_templates = {} }).comment_templates)
+    local custom = { { name = "Small", issue = "Simplify" }, { name = "Large", issue = "Split this up" } }
+    local opts = config.normalize({ comment_templates = custom })
+    assert.are.same(vim.list_extend(defaults.comment_templates, custom), opts.comment_templates)
+    assert.are.same(opts, config.normalize(opts))
+  end)
+
+  it("lets a custom template replace a built-in with the same name", function()
+    local replacement = { name = "Missing test", issue = "Please cover this case." }
+    local opts = config.normalize({ comment_templates = { replacement } })
+    local matches = vim.tbl_filter(function(t) return t.name == replacement.name end, opts.comment_templates)
+    assert.are.same({ replacement }, matches)
+    assert.are.equal(#config.normalize({}).comment_templates, #opts.comment_templates)
+  end)
+
+  it("can disable built-in comment templates with or without custom entries", function()
+    local custom = { { name = "Small", issue = "Simplify" } }
+    local opts = config.normalize({ builtin_comment_templates = false, comment_templates = custom })
+    assert.are.same(custom, opts.comment_templates)
+    assert.are.same({}, config.normalize({ builtin_comment_templates = false }).comment_templates)
+  end)
+
+  it("validates the built-in switch, template names, intent and fields", function()
     local t = { name = "Small", issue = "Simplify", intent = "nit" }
-    assert.are.same({ t }, config.normalize({ comment_templates = { t } }).comment_templates)
-    assert.are.same({}, config.normalize({ comment_templates = {} }).comment_templates)
+    assert.is_nil(config.normalize({ builtin_comment_templates = "yes" }))
+    assert.is_nil(config.normalize({ comment_templates = false }))
     assert.is_nil(config.normalize({ comment_templates = { t, t } }))
     assert.is_nil(config.normalize({ comment_templates = { { name = "Missing issue" } } }))
     t.intent = "invalid"
     assert.is_nil(config.normalize({ comment_templates = { t } }))
   end)
+
   it("validates unique agent names and literal command arguments", function()
     assert.is_nil(config.normalize({ agents = "Scout" }))
     assert.is_nil(config.normalize({ agents = { { name = "Scout", command = "review" } } }))
@@ -45,6 +71,16 @@ describe("review config", function()
     local agent = { name = "Scout", command = { "review", "--model", "name with spaces" } }
     assert.is_nil(config.normalize({ agents = { agent, agent } }))
     assert.are.same({ agent }, assert(config.normalize({ agents = { agent } })).agents)
+  end)
+
+  it("validates optional model overrides without changing the preset list", function()
+    local models = { claude = "sonnet", codex = "custom-model" }
+    local opts = assert(config.normalize({ agent_models = models }))
+    assert.are.same(models, opts.agent_models)
+    assert.are.same(config.defaults.agents, opts.agents)
+    for _, invalid in ipairs({ false, { unknown = "x" }, { claude = 1 }, { cursor = " " }, { codex = "--last" } }) do
+      assert.is_nil(config.normalize({ agent_models = invalid }))
+    end
   end)
 
   it("provides streaming agent presets and replaces the whole list on override", function()

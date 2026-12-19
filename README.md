@@ -69,18 +69,18 @@ close the diff. Reopening the same comparison restores your position.
 ### Add a comment
 
 Press `c` on a code line in the diff. The editor opens in Insert mode with the
-original code above **Issue**. Describe the problem, then press **Tab** if you
+original code above **Comment**. Describe the problem, then press **Tab** if you
 want to suggest a change.
 
-![New comment on line 4 with the original code, Bug intent, high priority and a requested change](doc/screenshots/add.png)
+![New comment on line 4 with the original code, Bug type, high priority and a suggested change](doc/screenshots/add.png)
 
 | In the editor | Action |
 | --- | --- |
-| **Tab** / **Shift-Tab** | Switch between **Issue** and **Requested change** |
-| `/` | Pick an intent in either field. Try `/bu` then **Enter** for Bug, or `/comment` to clear the label |
+| **Tab** / **Shift-Tab** | Switch between **Comment** and **Suggested change** |
+| `/` | Pick a type in either field. Try `/bu` then **Enter** for Bug, or `/comment` to clear the label |
 | **@** | Filter [comment templates](doc/guide.md#comment-templates) as you type. Try `@test`, then **↑** or **↓** and **Enter** |
 | **Ctrl-P** | Append a [comment template](doc/guide.md#comment-templates) to your draft |
-| **Ctrl-G** | Cycle priority independently of intent |
+| **Ctrl-G** | Cycle priority independently of type |
 | **Ctrl-T** | Change status when editing an existing comment |
 | **Ctrl-S** / **Ctrl-C** | Save from either field or discard the draft |
 
@@ -92,7 +92,7 @@ Press `?` again to close help and `i` to resume typing.
 Press `m` to toggle a file’s review mark or `M` to mark it and advance.
 Use `[u` and `]u` to skip reviewed files. **Marking a file leaves its comments
 open.** In the full diff, reviewed files fold by default and expand again if
-a refresh detects changes. Look for a green **✓ Reviewed** or **↻ Changed**
+a refresh detects changes. Look for a green **✓ Reviewed** or **↻ Changed since review**
 beside the filename. Open and high-priority counts stay visible when folded.
 
 Marks persist across commits on the same branch. Run `:ReviewReset` in the
@@ -131,7 +131,7 @@ In the diff, press `K` for threads on the current line or `L` for the whole
 repository. The repository browser remembers your **Open** or **All** filter.
 Press `a` to switch filters or **Enter** to open the selected comment in source.
 
-![Repository browser with two open comments, their requested changes, priorities and intents](doc/screenshots/comments.png)
+![Repository browser with two open comments, their suggested changes, priorities and types](doc/screenshots/comments.png)
 
 - In the diff, `[o` and `]o` visit open comments, including multiple comments on one line. In the browser they visit all visible comments.
 - In either view, `e` edits, `f` resolves or reopens, and `d` deletes after confirmation.
@@ -142,14 +142,14 @@ Press `a` to switch filters or **Enter** to open the selected comment in source.
 
 ## Hand comments to an agent
 
-Press `H` in the diff or click **H Assign** to preview a handoff. Opening the
+Press `H` in the diff or click **H Handoff** to preview a handoff. Opening the
 checklist starts no run. Here, only the missing-options bug is selected, and
 the reviewer has asked for a regression test.
 
 ![Agent handoff with the bug checked, the question unchecked, and a prompt preview requesting a test](doc/screenshots/handoff.png)
 
 1. Use `j` and `k` to move and **Space** to toggle one open comment. Press `a`
-   to toggle eligible comments. These are open comments in the diff with no
+   to select or clear the number shown. This affects open comments in the diff with no
    active run or reply ready for review.
 2. Press `i` to add instructions and **Tab** to switch between the checklist
    and prompt. Use `j` and `k` in the preview to scroll.
@@ -160,6 +160,12 @@ the reviewer has asked for a regression test.
 before pressing **Ctrl-R**. With the defaults, you’ll choose an agent. With
 one configured agent, **Ctrl-R** starts it directly. An overlapping assignment
 requires confirmation.
+
+**Keep iterating.** In the same Neovim instance, each preset resumes its last
+successful conversation in this checkout when available. **↩ #12** means
+you’ll continue from run 12. Press `n` for a fresh conversation. Each handoff
+still gets its own report. The agent label shows the model when known.
+[Set default models in your plugin options](doc/guide.md#default-models).
 
 The [preset commands](lua/locoreview/config.lua) give Codex workspace writes
 without approval prompts, run Cursor with `--force --trust`, and use

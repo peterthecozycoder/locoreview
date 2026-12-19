@@ -759,7 +759,7 @@ local function attach_maps()
   bind, state.help = require("locoreview.help").attach(
     state.win,
     function()
-      return ("Diff commands · %d open · %d assigned · %d ready"):format(
+      return ("Diff help · %d open · %d assigned · %d ready"):format(
         state.layout.open_count or 0,
         state.assigned or 0,
         state.pending or 0
@@ -818,7 +818,7 @@ local function attach_maps()
     if #candidates == 0 then return ui.notify("No agent replies on this line") end
     choose(candidates, prompt, function(item) callback(item, replies.latest(item)) end)
   end
-  map("H", M.show_handoff, "Assign comments to an agent")
+  map("H", M.show_handoff, "Open agent handoff")
   map("A", M.show_runs, "View agent runs")
   map("P", function()
     with_reply("Choose linked run", function(item) M.linked_run(state.ctx, item, "changes") end)
@@ -895,9 +895,9 @@ local function attach_maps()
     draw_cards()
   end, "Toggle compact comments")
   map("W", M.show_whitespace, "Whitespace · hide trailing / show all / ignore all")
-  map("F", M.show_files, "Review overview and changed files")
-  map("m", function() mark(false) end, "Toggle file reviewed")
-  map("M", function() mark(true) end, "Mark reviewed and advance")
+  map("F", M.show_files, "Browse changed files")
+  map("m", function() mark(false) end, "Mark / unmark reviewed")
+  map("M", function() mark(true) end, "Mark reviewed and jump to next")
   local function pair(key, label, move)
     map("[" .. key, function() move(-1) end, "Previous " .. label)
     map("]" .. key, function() move(1) end, "Next " .. label)

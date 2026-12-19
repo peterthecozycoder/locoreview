@@ -50,14 +50,14 @@ local function make_preview_lines(item)
     string.format("  %s   %s", item.id, location_label(item, require("locoreview.anchor").source_resolver())),
     string.format("  Status: %-10s  Severity: %s", item.status, item.severity),
     "",
-    "  Issue:",
+    "  Comment:",
   }
   for _, l in ipairs(vim.split(item.issue or "", "\n", { plain = true })) do
     table.insert(lines, "    " .. l)
   end
   if item.requested_change and item.requested_change ~= "" then
     table.insert(lines, "")
-    table.insert(lines, "  Requested change:")
+    table.insert(lines, "  Suggested change:")
     for _, l in ipairs(vim.split(item.requested_change, "\n", { plain = true })) do
       table.insert(lines, "    " .. l)
     end

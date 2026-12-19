@@ -10,7 +10,7 @@ Start Neovim inside your Git repository. For this walkthrough, use a tracked fil
 
 1. Run `:ReviewPR`. Press `F`, move to the file you changed with `j` or `k` and press **Enter**.
 2. Press `]c` to reach a hunk. Move to a changed line and press `c`.
-3. Type the issue. Press **Tab** to add a requested change if useful. Press **Ctrl-S** from either field to save.
+3. Write a comment. Press **Tab** to add a suggested change if useful. Press **Ctrl-S** from either field to save.
 4. Press `K` on that line to read the comment. Press `q` to return to the diff.
 5. Press `M` to mark the file reviewed and move to the next file needing review. Press `q` to close the diff.
 
@@ -41,7 +41,7 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 | --- | --- |
 | `F` | Open the [review overview](#review-overview) and jump to a file, including binary files. |
 | `[f` / `]f` | Jump to the previous or next file header. From inside a patch, `[f` first lands on that file's header. |
-| `[u` / `]u` | Skip reviewed files and visit the previous or next **Unreviewed** or **Changed** file. |
+| `[u` / `]u` | Skip reviewed files and visit the previous or next **Unreviewed** or **Changed since review** file. |
 | `[c` / `]c` | Jump between hunks, even after expanding the lines between them. |
 | `[x` / `]x` | Reveal up to 10 unchanged lines above or below the current hunk. Repeat or use a count such as `5[x`. Inline hints show where to expand. |
 | `[o` / `]o` | Visit each open thread, including several on the same line. The selected card moves closest to the code. |
@@ -75,7 +75,7 @@ When there are changed files, press `F` or click the progress meter, open count 
 
 Press `m` in the diff to mark a file reviewed. The mark survives commits on the same branch and leaves comments open. In the full diff, the patch folds by default. Press `m` on the reviewed header to undo the mark. Press `M` to mark and advance, or to advance past an already reviewed file.
 
-A green **✓ Reviewed** marks a reviewed file. **↻ Changed** means there are new edits since you marked it. File headers keep change totals and outstanding comment counts visible when folded.
+A green **✓ Reviewed** marks a reviewed file. **↻ Changed since review** means there are new edits since you marked it. File headers keep change totals and outstanding comment counts visible when folded.
 
 ![Reviewed files with a green check and open comment counts](screenshots/marked.png)
 
@@ -85,7 +85,7 @@ Press `S` to switch between the full diff and changes since your last review. Ea
 | --- | --- |
 | Unreviewed | The entire patch. This is what you see on your first pass. |
 | Reviewed | The file is hidden until it changes again. |
-| Changed | Only the edits since you marked it, including reversals that disappeared from the full diff. |
+| Changed since review | Only the edits since you marked it, including reversals that disappeared from the full diff. |
 
 For example, if you reviewed a timeout change from `1000` to `5000` and it later becomes `3000`, refresh with `R`. The full diff shows `1000 → 3000`. Changes since review shows `5000 → 3000`.
 
@@ -135,16 +135,16 @@ Use your configured Neovim leader key for `<leader>`. With the default Neovim le
 
 ### In the comment editor
 
-The editor opens in Insert mode with the cursor in **Issue**. When available, the editor shows up to three lines of the original code excerpt. Press **Tab** to add a **Requested change**. Both fields support multiline Markdown and have separate undo histories. New comments start **Open**.
+The editor opens in Insert mode with the cursor in **Comment**. When available, the editor shows up to three lines of the original code excerpt. Press **Tab** to add a **Suggested change**. Both fields support multiline Markdown and have separate undo histories. New comments start **Open**.
 
-Intent describes the kind of feedback. Priority describes its urgency. For example, you can ask a high-priority question. Leave the intent at **Comment** for an unlabeled note. The saved label appears on the diff card and in the comment browser.
+Type describes the kind of feedback. Priority describes its urgency. For example, you can ask a high-priority question. Leave the type at **Comment** for an unlabeled note. The saved label appears on the diff card and in the comment browser.
 
 ![New comment on an options lookup, labeled Bug with high priority](screenshots/add.png)
 
 | Key | Mode | What happens |
 | --- | --- | --- |
 | **Ctrl-S** | Insert or Normal | Save the comment and close the editor. |
-| **Tab** / **Shift-Tab** | Insert or Normal | Switch between Issue and Requested change. |
+| **Tab** / **Shift-Tab** | Insert or Normal | Switch between Comment and Suggested change. |
 | `/` | Insert | Choose Question, Suggestion, Bug, Nit or Comment. |
 | **@** | Insert | Find a [comment template](#comment-templates) by name at the cursor. |
 | **Ctrl-P** | Insert or Normal | Insert a [comment template](#comment-templates). |
@@ -155,11 +155,11 @@ Intent describes the kind of feedback. Priority describes its urgency. For examp
 | `?` | Normal | Show the editor shortcuts on one page. Press `?` again to close help. |
 | `q` | Normal | Discard the draft. |
 
-Type `/` at the start of a line or after whitespace in either field. Filter the menu as you type, then use **↑** or **↓** and **Enter**. Try `/bu` for Bug or `/comment` to remove the label. Selecting an intent removes the slash command from your text. **Esc** dismisses the menu and keeps the text. This works even with templates disabled.
+Type `/` at the start of a line or after whitespace in either field. Filter the menu as you type, then use **↑** or **↓** and **Enter**. Try `/bu` for Bug or `/comment` to remove the label. Selecting a type removes the slash command from your text. **Esc** dismisses the menu and keeps the text. This works even with templates disabled.
 
 While typing, `?` and `q` are ordinary text. To check a shortcut mid-sentence, press **Esc**, then `?`. Close help and press `i` to resume editing.
 
-If **Issue** is empty, saving moves the cursor there and keeps your requested change. If writing the review file fails, both fields and your selections stay open. Correct the problem and press **Ctrl-S** again. If another editor changed the same thread, copy any text you want to keep before cancelling, refreshing with `R` and reopening the comment.
+If **Comment** is empty, saving moves the cursor there and keeps your suggested change. If writing the review file fails, both fields and your selections stay open. Correct the problem and press **Ctrl-S** again. If another editor changed the same thread, copy any text you want to keep before cancelling, refreshing with `R` and reopening the comment.
 
 ### In the comment browser
 
@@ -168,7 +168,7 @@ The title shows where you are, which filter is active and how many comments are 
 - **One line** opens with `K` in the diff or `:ReviewShow` in source. It starts on **All**, including resolved threads. Changing the filter here lasts until you close the browser.
 - **Repository** opens with `L` in the diff or `:ReviewList` from any buffer in the checkout. It starts on **Open** and remembers your last filter.
 
-![Repository browser showing two open threads with their priorities, intents and requested changes](screenshots/comments.png)
+![Repository browser showing two open threads with their priorities, types and suggested changes](screenshots/comments.png)
 
 | Key | What happens |
 | --- | --- |
@@ -176,7 +176,7 @@ The title shows where you are, which filter is active and how many comments are 
 | `/` | Search the displayed text with Neovim search. |
 | `a` | Switch between **Open** and **All**. Use **All** to find a resolved comment. |
 | `Enter` | Visit the selected comment in source. If the line was removed, stay in the browser. |
-| `e` | Edit the comment, requested change, intent, priority or status. |
+| `e` | Edit the comment, suggested change, type, priority or status. |
 | `f` | Resolve an open comment or reopen a closed one. Reopening clears the assignment and keeps the history. |
 | `d` | Delete the selected comment and all its replies after confirmation. |
 | `R` | Reload the review and keep the selected thread if it still exists. |
@@ -186,9 +186,9 @@ The title shows where you are, which filter is active and how many comments are 
 | `?` / `Tab` | Open help, then switch between essentials and all commands. |
 | `q` / `Esc` | Close the browser or the help panel above it. |
 
-Press `e` to edit the selected comment. **Ctrl-T** changes its status, `/` in Insert mode changes its intent and **Ctrl-G** changes its priority. Press **Ctrl-S** to save or **Ctrl-C** to discard. If resolving or deleting removes a thread from the list, the browser selects the next visible thread, or the previous one if you were at the end.
+Press `e` to edit the selected comment. **Ctrl-T** changes its status, `/` in Insert mode changes its type and **Ctrl-G** changes its priority. Press **Ctrl-S** to save or **Ctrl-C** to discard. If resolving or deleting removes a thread from the list, the browser selects the next visible thread, or the previous one if you were at the end.
 
-![Editing RV-0001 with the status shortcut available alongside intent and priority](screenshots/editor.png)
+![Editing RV-0001 with the status shortcut available alongside type and priority](screenshots/editor.png)
 
 #### Review a reply
 
@@ -211,7 +211,7 @@ Agents are optional. Install and sign in to the CLI you plan to use. **Running a
 
 ### Assign comments or request another pass
 
-Press `H` or click **H Assign** in the diff to open the checklist. The top pane shows the checkout and selection. With a single configured agent it also shows that agent’s access. With multiple agents, the chooser shows access when you press **Ctrl-R**. The bottom pane previews the prompt. Opening the handoff never starts a run. The highlighted border marks the active pane. Each file header counts selected comments against the total for that file. The checklist uses `[x]` for selected comments, `[ ]` for unselected comments and `[-]` for closed comments.
+Press `H` or click **H Handoff** in the diff to open the checklist. The top pane shows the checkout and selection. The bottom pane previews the prompt. Opening the handoff never starts a run. The highlighted border marks the active pane. Each file header counts selected comments against the total for that file. The checklist uses `[x]` for selected comments, `[ ]` for unselected comments and `[-]` for closed comments.
 
 ![Agent handoff with RV-0001 selected and the reviewer’s test request in the prompt preview](screenshots/handoff.png)
 
@@ -223,18 +223,23 @@ Press `H` or click **H Assign** in the diff to open the checklist. The top pane 
 | --- | --- | --- |
 | `j` / `k` | Checklist | Move to the next or previous comment, skipping headings. |
 | `Space` | Checklist | Toggle one open comment, including one outside the diff, already running or ready for review. Reopen a closed comment with `f` in the browser first. |
-| `a` | Checklist | Select all eligible comments if any are unchecked. Otherwise clear only those eligible comments. |
+| `a` | Checklist | **Select 3** checks the three remaining eligible comments. **Clear 3** unchecks three eligible comments. The number updates as you work. |
 | `j` / `k` | Preview | Scroll through the wrapped prompt. |
 | `Tab` | Either | Switch between the checklist and preview. |
 | `i` | Either | Edit instructions. Cancelling the input keeps your previous instructions. |
+| `n` | Either | Start a new conversation on the next launch. Press again to use the previous session. |
 | `y` | Either | Copy the prompt and close the handoff. If copying fails, the selection stays open. |
 | **Ctrl-R** | Either | Run with the displayed agent, choose an agent or enter a command. |
 | `?` | Either | Show shortcuts and selection rules. Press `?` again to return to the same pane. |
 | `q` / `Esc` / **Ctrl-C** | Either | Cancel the handoff. |
 
-The **individual** count appears when you select comments outside the eligible group. For example, if two comments are eligible and you select a third that’s ready for review with **Space**, the title shows **3 of 3 selected · 1 individual**. Press `a` to leave only that third comment checked. Press `a` again to restore the other two.
+The **exception** count appears when you select comments outside the eligible group. For example, if two comments are eligible and you select a third that’s ready for review with **Space**, the title shows **3 of 3 selected · 1 exception**. Press `a` to leave only that third comment checked. Press `a` again to restore the other two.
 
-**Before you run**, check the selected count, working directory, prompt and access. With one configured agent, **Ctrl-R** starts it directly. With several, the chooser shows each agent’s access. With none, enter a command that reads the prompt from standard input. Custom commands have unknown access. Cancelling the chooser leaves the handoff open.
+**Before you run**, check the selection, working directory, prompt, [model](#default-models) and access. With one configured agent, the checklist shows those details and **Ctrl-R** starts it directly. With several, **Ctrl-R** opens the agent chooser with those details. With none, enter a command that reads the prompt from standard input. Custom commands have unknown access. Cancelling the chooser leaves the handoff open.
+
+**Continuing a conversation.** Each preset remembers its latest run in this checkout while Neovim stays open. **Codex ↩ #12** means your next handoff continues the conversation from run 12, even for different comments or after closing and reopening the diff. Check the indicator before switching tasks or branches in the same checkout. Each handoff still has its own number, prompt, transcript and report.
+
+If the session is **busy**, wait or press `n` to start a separate conversation. Once launched, that new conversation becomes the one future handoffs follow. Cancelling leaves the previous conversation in place. A new Neovim instance starts fresh. So does a handoff after a failed, stopped or interrupted run, or when the CLI returned no usable session ID. A failed resume is recorded as a failure and never silently retried.
 
 If a selected thread already has an active run, the confirmation names the run and defaults to **no**. If someone changes the request or closes the thread before launch, return to the review, refresh with `R` and reopen the handoff.
 
@@ -326,26 +331,30 @@ With lazy.nvim, put the settings below in `opts`. With another plugin manager, p
 | `review_file` | `"review.md"` | Choose a path relative to the repository root or an absolute path. |
 | `collapse_reviewed` | `true` | Set to `false` to keep reviewed patches expanded. |
 | `ignore_whitespace` | `"trailing"` | Hide trailing whitespace changes. Set `false` for exact changes or `true` to ignore all whitespace. |
-| `comment_templates` | 11 [built-in templates](#comment-templates) | Replace the list or use `{}` to disable both template shortcuts. |
+| `builtin_comment_templates` | `true` | Include the 11 [built-in templates](#comment-templates). |
+| `comment_templates` | `{}` | Add your own [comment templates](#comment-templates) after the built-ins. |
 | `default_severity` / `default_author` | `"medium"` / unset | Set the priority and author for new comments. |
 | `keymaps` | `true` | Set to `false` to turn off global shortcuts, or override `add`, `add_range`, `show`, `list` and `pr`. Commands and local view shortcuts still work. |
 | `signs` | `{ enabled = true, priority = 20 }` | Control comment markers in source files. |
 | `picker` | `{ enabled = true, backend = "auto" }` | Configure `p`. Auto tries Telescope, fzf-lua, Snacks, then `vim.ui.select`. Force `telescope`, `fzf_lua` or `snacks`, or use `none` for `vim.ui.select`. Set `enabled = false` to disable `p`. |
 | `diff_only` / `base_branch` | `false` / automatic | Restrict source-file comments to lines changed in the committed branch diff against the chosen base. This setting does not choose the base for `:ReviewPR`. |
 | `agents` | Codex, Cursor, Claude | Replace the preset list with your own commands. |
+| `agent_models` | `{}` | [Set the default model](#default-models) for any built-in agent. |
 
 ### Comment templates
 
 In either field, type `@` at the start of a line or after whitespace. Type part of a name to narrow the list. For example, `@test` finds **Missing test** and **Brittle test**. Use **↑** and **↓** (or **Ctrl-P** and **Ctrl-N**) to move. **Enter** replaces the query with the template text and appends the corresponding text to the other field. **Esc** hides the menu and keeps what you typed. **Tab** still switches fields.
 
-With the menu closed, **Ctrl-P** opens the full picker and appends the template to your draft. Both shortcuts keep your priority and fill in the intent only when the comment is unlabeled. Edit the draft before saving with **Ctrl-S**.
+With the menu closed, **Ctrl-P** opens the full picker and appends the template to your draft. Both shortcuts keep your priority and fill in the type only when the comment is unlabeled. Edit the draft before saving with **Ctrl-S**.
 
-| Intent | Built-in templates |
+| Type | Built-in templates |
 | --- | --- |
 | Question | Defensive programming, Unnecessary abstraction, Existing solution, Assumed requirement, Hidden error, Brittle test, Breaking change |
 | Suggestion | Overengineering, Scope creep, Missing test, Readability |
 
-To replace the built-ins, add `comment_templates` to your setup options. Each entry needs a unique single-line `name` and an `issue`. Both `requested_change` and `intent` are optional. Valid intents are `question`, `suggestion`, `bug` and `nit`.
+Add `comment_templates` to your setup options. Your templates appear after the built-ins in the order you list them. To replace one built-in, give your template the same name.
+
+Each custom entry needs a unique single-line `name` and an `issue`. Both `requested_change` and `intent` are optional. The `intent` field sets the comment type. Its values are `question`, `suggestion`, `bug` and `nit`.
 
 ```lua
 comment_templates = {
@@ -358,7 +367,27 @@ comment_templates = {
 },
 ```
 
+Set `builtin_comment_templates = false` to use only your own templates. With no custom entries, this disables both **@** and **Ctrl-P**. If you previously used `comment_templates = {}` to disable templates, switch to `builtin_comment_templates = false`.
+
+### Default models
+
+Add `agent_models` to your plugin's `opts` or the table passed to `setup`. Include only the agents you want to override. Use a model name your CLI accepts.
+
+```lua
+agent_models = {
+  codex = "gpt-5.4",
+  claude = "sonnet",
+  cursor = "auto",
+},
+```
+
+LocoReview passes each override as `--model` on both new and resumed runs. You keep the preset’s permissions and there is no additional picker. Omit a key to let the CLI choose.
+
+The handoff shows the override, the model reported by a continuing session, or a recognizable local default, in that order. LocoReview checks simple top-level Codex settings (including reasoning effort), Claude settings and `ANTHROPIC_MODEL`, and Cursor CLI settings. **CLI default** means the model could not be determined ahead of time. Profiles, aliases and provider policies may affect the final choice. The run report distinguishes the model reported by the CLI from a configured default.
+
 ### Custom agents
+
+Automatic resume and model overrides apply to the preset commands. LocoReview passes custom command arguments through unchanged, so include any model flags in the command itself.
 
 Each command runs from the repository root and reads the prompt from standard input. Supply the executable and each argument as separate strings. For example, if you have a CLI called `my-review-agent` that accepts `--stdin`, add the following entry to `opts`.
 

@@ -19,6 +19,7 @@ M.defaults = {
   base_branch = nil,
   keymaps = true,
   default_severity = "medium",
+  builtin_comment_templates = true,
   comment_templates = {
     {
       name = "Overengineering",
@@ -132,7 +133,8 @@ local VALID_PICKER_BACKEND = {
 }
 
 function M.normalize(opts)
-  local normalized = deep_merge(M.defaults, opts or {})
+  opts = opts or {}
+  local normalized = deep_merge(M.defaults, opts)
 
   if normalized.ignore_whitespace ~= "trailing" and type(normalized.ignore_whitespace) ~= "boolean" then
     return nil, 'ignore_whitespace must be a boolean or "trailing"'
@@ -146,6 +148,12 @@ function M.normalize(opts)
     return nil, string.format("invalid default_severity: %s", tostring(normalized.default_severity))
   end
 
+  if type(normalized.builtin_comment_templates) ~= "boolean" then
+    return nil, "builtin_comment_templates must be a boolean"
+  end
+  if not normalized.builtin_comment_templates and opts.comment_templates == nil then
+    normalized.comment_templates = {}
+  end
   if type(normalized.comment_templates) ~= "table" or not vim.islist(normalized.comment_templates) then
     return nil, "comment_templates must be a list"
   end
@@ -168,6 +176,13 @@ function M.normalize(opts)
       return nil, "template requested_change must be a string"
     end
     if template.intent ~= nil and not types.INTENTS[template.intent] then return nil, "invalid template intent" end
+  end
+  if normalized.builtin_comment_templates and opts.comment_templates then
+    local templates = {}
+    for _, builtin in ipairs(M.defaults.comment_templates) do
+      if not template_names[builtin.name] then table.insert(templates, util.deepcopy(builtin)) end
+    end
+    normalized.comment_templates = vim.list_extend(templates, normalized.comment_templates)
   end
 
   if type(normalized.picker) ~= "table" then

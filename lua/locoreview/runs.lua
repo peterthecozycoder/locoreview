@@ -232,13 +232,18 @@ function M.handoff(ids, path, ctx, active, run, options)
   local task = string.format("Please review %s in `%s`. ", table.concat(ids, ", "), path)
     .. "Read each comment and its suggested change, then check the current code. "
     .. "If a line has moved, use the saved code excerpt when available to locate it.\n\n"
-    .. "Act as a staff engineer reviewing a pull request. Decide from the code and the reviewer's intent "
-    .. "whether each comment calls for an explanation, a change, or both. "
-    .. "Don't assume a question requires an edit. Make warranted changes and run the relevant checks. "
-    .. "Address only the IDs in this handoff. Preserve unrelated edits and earlier decisions. "
-    .. "If a request conflicts with an earlier decision, explain the conflict before reversing it. "
-    .. "Report the outcome by ID, including anything already fixed or needing my input. "
+    .. "Address only the IDs in this handoff. Answer questions directly without assuming they require edits. "
+    .. "Make the smallest changes needed. Skip unrelated refactoring, cleanup and speculative improvements. "
+    .. "Preserve manual edits and intentional reversions. Follow the reviewer's latest instructions "
+    .. "when they supersede earlier decisions. If the intended behavior is unclear, ask for clarification "
+    .. "before changing it. Run relevant checks and report the outcome by ID, including anything already fixed. "
     .. "Leave the review statuses as they are."
+  if run and run.resumed_from then
+    task = task
+      .. ("\n\nContinue from run #%d. "):format(run.resumed_from)
+      .. "Use the conversation history to understand earlier decisions and the current files to see what changed. "
+      .. "Do not restore your earlier implementation unless the latest feedback calls for it."
+  end
   for _, id in ipairs(ids) do
     local reply = options and options.previous and options.previous[id]
     if reply then
@@ -349,11 +354,11 @@ function M.launch(ctx, agent, ids, confirmed, options)
   return fs.with_lock(ctx.registry, function()
     local registry = recover(ctx, assert(M.registry(ctx)))
     local provider = not (options and options.custom) and agents.preset(agent) or nil
-    local previous = provider and not (options and options.new_session) and M.session(ctx, agent) or nil
-    if M.is_active(previous) then
-      return nil, ("%s #%d is still running. Wait or press n for a new session."):format(agent.name, previous.id)
+    local session = provider and not (options and options.new_session) and M.session(ctx, agent) or nil
+    if M.is_active(session) then
+      return nil, ("%s #%d is still running. Wait or press n for a new session."):format(agent.name, session.id)
     end
-    if options and options.session_uid ~= nil and options.session_uid ~= (previous and previous.uid or false) then
+    if options and options.session_uid ~= nil and options.session_uid ~= (session and session.uid or false) then
       return nil, "Agent session changed. Check the handoff and press Ctrl-R again."
     end
     local overlap = conflicts(registry.runs, ctx.review_file, selected, confirmed)
@@ -396,15 +401,15 @@ function M.launch(ctx, agent, ids, confirmed, options)
       end
       local dir = M.directory(ctx, id)
       vim.fn.mkdir(dir, "p", 448)
-      local command, model = agents.command(agent, provider, previous and previous.session_id)
+      local command, model = agents.command(agent, provider, session and session.session_id)
       ---@type Locoreview.Run
       local run = {
         id = id,
         uid = uid,
         agent = agent.name,
         provider = provider,
-        session_id = previous and previous.session_id,
-        resumed_from = previous and previous.id,
+        session_id = session and session.session_id,
+        resumed_from = session and session.id,
         configured_model = model or (provider and agents.defaults(provider, ctx.root)),
         review_file = ctx.review_file,
         root = ctx.root,
