@@ -47,10 +47,17 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 | `[o` / `]o` | Visit each open thread, including several on the same line. The selected card moves closest to the code. |
 | `[r` / `]r` | Step through comments with agent replies ready for review, including replies on the same line. |
 | `gr` | Pick a reply ready for review and jump to its comment. A single match opens directly. |
-| `go` | Open a current line in a new source tab. On an `@@` header, jump to the first surviving line at or after the change, or the preceding line if needed. Removed lines from a private snapshot open in a read-only preview. Ordinary deleted lines have no working tree target. |
+| `go` | Open a current line in a new source tab. On a hunk header, jump to the first surviving line at or after the change, or the preceding line if needed. Removed lines from a private snapshot open in a read-only preview. Ordinary deleted lines have no working tree target. |
+| `W` | Cycle from hiding trailing whitespace to showing every change, then ignoring all whitespace, then back. |
 | `C` | Toggle compact cards. Only the focused card expands in compact mode. |
 | `R` | Refresh the diff after editing files. |
 | `q` | Close the review. Reopen the same comparison to resume. |
+
+**Read the gutters from left to right.** Each hunk header shows the inclusive line ranges before and after the change, including the visible context. A dash means that side has no lines. Red `-` rows have only a Before number, green `+` rows have only an After number, and unchanged rows have both. Stronger highlights pick out individual edits within a line.
+
+**Whitespace** defaults to **Trim** (ignore trailing whitespace changes). Use `W` or click the whitespace setting to see **Exact** (every change) or **Ignore** (Git’s `-w`). Ignore can hide changes to indentation or spaces in strings. The filter applies to both review views and file progress. Snapshots retain the original text.
+
+In **Exact**, two lines can look identical when only the line endings changed. Look for `LF → CRLF` (Unix to Windows line endings) or `CRLF → LF` in the hunk header.
 
 ### Review overview
 
@@ -67,6 +74,10 @@ When there are changed files, press `F` or click the progress meter, open count 
 ### Track your progress
 
 Press `m` in the diff to mark a file reviewed. The mark survives commits on the same branch and leaves comments open. In the full diff, the patch folds by default. Press `m` on the reviewed header to undo the mark. Press `M` to mark and advance, or to advance past an already reviewed file.
+
+A green **✓ Reviewed** marks a reviewed file. **↻ Changed** means there are new edits since you marked it. File headers keep change totals and outstanding comment counts visible when folded.
+
+![Reviewed files with a green check and open comment counts](screenshots/marked.png)
 
 Press `S` to switch between the full diff and changes since your last review. Each view remembers your place.
 
@@ -91,6 +102,10 @@ To undo a mark, press `S` for the full diff, `F` to find the file, `m` on its he
 ## Work with comments
 
 ### From the diff
+
+Resolving a thread replaces its card and reply with a green check and a count. Move onto its line or into its range to reveal it. Move away to hide it again. Press `K` to read the discussion or `f` to reopen it.
+
+![A resolved thread collapsed to a green check and count beside the code](screenshots/resolved.png)
 
 | Key | What happens |
 | --- | --- |
@@ -130,7 +145,7 @@ Intent describes the kind of feedback. Priority describes its urgency. For examp
 | --- | --- | --- |
 | **Ctrl-S** | Insert or Normal | Save the comment and close the editor. |
 | **Tab** / **Shift-Tab** | Insert or Normal | Switch between Issue and Requested change. |
-| **Ctrl-L** | Insert or Normal | Cycle through Question, Suggestion, Bug, Nit and back to Comment. |
+| `/` | Insert | Choose Question, Suggestion, Bug, Nit or Comment. |
 | **@** | Insert | Find a [comment template](#comment-templates) by name at the cursor. |
 | **Ctrl-P** | Insert or Normal | Insert a [comment template](#comment-templates). |
 | **Ctrl-G** | Insert or Normal | Cycle priority through Low, Medium and High. |
@@ -139,6 +154,8 @@ Intent describes the kind of feedback. Priority describes its urgency. For examp
 | **Esc** | Insert | Return to Normal mode and keep the draft open. |
 | `?` | Normal | Show the editor shortcuts on one page. Press `?` again to close help. |
 | `q` | Normal | Discard the draft. |
+
+Type `/` at the start of a line or after whitespace in either field. Filter the menu as you type, then use **↑** or **↓** and **Enter**. Try `/bu` for Bug or `/comment` to remove the label. Selecting an intent removes the slash command from your text. **Esc** dismisses the menu and keeps the text. This works even with templates disabled.
 
 While typing, `?` and `q` are ordinary text. To check a shortcut mid-sentence, press **Esc**, then `?`. Close help and press `i` to resume editing.
 
@@ -169,7 +186,7 @@ The title shows where you are, which filter is active and how many comments are 
 | `?` / `Tab` | Open help, then switch between essentials and all commands. |
 | `q` / `Esc` | Close the browser or the help panel above it. |
 
-Press `e` to edit the selected comment. **Ctrl-T** changes its status, **Ctrl-L** changes its intent and **Ctrl-G** changes its priority. Press **Ctrl-S** to save or **Ctrl-C** to discard. If resolving or deleting removes a thread from the list, the browser selects the next visible thread, or the previous one if you were at the end.
+Press `e` to edit the selected comment. **Ctrl-T** changes its status, `/` in Insert mode changes its intent and **Ctrl-G** changes its priority. Press **Ctrl-S** to save or **Ctrl-C** to discard. If resolving or deleting removes a thread from the list, the browser selects the next visible thread, or the previous one if you were at the end.
 
 ![Editing RV-0001 with the status shortcut available alongside intent and priority](screenshots/editor.png)
 
@@ -181,6 +198,7 @@ Each thread shows the original request followed by the newest reply and earlier 
 | --- | --- |
 | `H` | Request changes. The handoff starts with just this open thread selected and includes the latest reply. |
 | `A` / `T` | Open the linked run or transcript. Press `q` to return to the thread. If local run history is missing, you can still read the saved reply. |
+| `P` | Inspect the saved changes for the latest reply’s run. |
 | `D` | Visit the reported fix in the working tree. This can switch away from a branch comparison. |
 | `gl` | Choose among multiple saved locations. With one location, use `D`. |
 | `gA` | Compare two saved excerpts. Press `q` to return to the browser. |
@@ -235,7 +253,7 @@ Live output follows the last line. Move the cursor up to pause scrolling while t
 | Key | What happens |
 | --- | --- |
 | `Enter` in the list | Open live output for an active run or the report for an ended run. |
-| `Enter` on a report entry | Jump to that comment in the diff. Place the cursor on the comment ID, summary, files or checks. |
+| `Enter` on a report entry | Jump to that comment in the diff. When a newer attempt has replaced it, open the older run’s saved changes instead. |
 | `c` | Choose a comment from the whole run, even in live output or a report without structured results. One available comment opens directly. |
 | `H` in output | Expand or collapse the original handoff. |
 | `G` in output | Jump to the end and resume following live output. |
@@ -244,9 +262,16 @@ Live output follows the last line. Move the cursor up to pause scrolling while t
 | `R` | Refresh the list, report or output in place. |
 | `gR` | Prepare a retry for a failed, stopped or interrupted run. Review the previous instructions and remaining open threads in the handoff before launching. |
 | `s` | Stop a running agent if supported. Confirm with **Yes**. The default is **No**. |
+| `P` | Inspect changes saved for the selected run from the list, report or transcript. |
 | `D` / `S` | Open the full working tree diff or working tree changes since last review. Both leave a branch comparison and use reported files to guide navigation. |
 | `?` | Show shortcuts for this screen. Press `Tab` for all commands. |
 | `q` / `Esc` | Return to the selected run in the list or, for a direct link, to the invoking thread or diff. Switching output modes adds no extra steps. |
+
+**Changes during one run.** Select a finished run and press `P`. Jump between files with `[f` and `]f`, and between hunks with `[c` and `]c`. Press `q` to return. The saved patch stays the same after retries and later edits.
+
+![Saved changes during a single run](screenshots/patch.png)
+
+LocoReview compares the checkout just before launch and at completion. The patch includes whitespace changes and new non-ignored files, and excludes the review file. Your staged changes stay intact. Other edits made at the same time may appear too. **Overlapping runs** flags known concurrent agent activity. Use a separate checkout per agent if you need strict attribution. Earlier versions did not save patches.
 
 **Upgrading** — Retry moved from `R` to `gR`. Use `Enter` for the comment under the cursor and `c` to choose across the run.
 
@@ -262,6 +287,7 @@ Live output follows the last line. Move the cursor up to pause scrolling while t
 
 | Diff key | What happens |
 | --- | --- |
+| `P` | Inspect the changes saved for the run linked to this reply. |
 | `D` | Open the full working tree diff. On a reply, visit the primary fix or first saved location. Without locations, use the reported files or the comment file. |
 | `gl` | Choose among multiple saved locations, including related changes and tests. With one location, use `D`. |
 | `gA` | Compare the latest saved primary fix with the original or an earlier attempt. Press `q` to close the comparison. |
@@ -273,9 +299,9 @@ When a finished reply reports **Addressed** or **Already fixed**, the card follo
 
 ### Read saved code
 
-Both previews open in a read-only tab. Press `?` for help. Press `q` or **Esc** to close help, then again to return to the same place in the diff or comment browser.
+Saved code opens in a read-only tab. Press `?` for help. Press `q` or **Esc** to close help, then again to return to the same place in the diff or comment browser.
 
-- **Compare attempts** with `gA` on a reply. The `---` header identifies the original or earlier attempt. The `+++` header identifies the latest saved primary fix. Each shows the file and line range. **Identical excerpts** means the saved text matches, even if the file or line numbers changed. With fewer than two excerpts, the current view stays open.
+- **Compare attempts** with `gA` on a reply. Before identifies the original or earlier attempt. After identifies the latest saved primary fix. The gutters show absolute line numbers in the saved files. **Identical excerpts** means the saved text matches, even if the file or line numbers changed. With fewer than two excerpts, the current view stays open.
 - **Inspect a removed line** with `go` in **Since last review**. The preview shows the file as it was when you marked it reviewed. The top bar identifies the revision, path and selected line. When `go` opens a real source file, your usual Neovim keys apply.
 
 ![Saved excerpts comparing the original options lookup to the reported fix](screenshots/compare.png)
@@ -299,7 +325,7 @@ With lazy.nvim, put the settings below in `opts`. With another plugin manager, p
 | --- | --- | --- |
 | `review_file` | `"review.md"` | Choose a path relative to the repository root or an absolute path. |
 | `collapse_reviewed` | `true` | Set to `false` to keep reviewed patches expanded. |
-| `ignore_whitespace` | `false` | Hide whitespace-only changes in both diff views. |
+| `ignore_whitespace` | `"trailing"` | Hide trailing whitespace changes. Set `false` for exact changes or `true` to ignore all whitespace. |
 | `comment_templates` | 11 [built-in templates](#comment-templates) | Replace the list or use `{}` to disable both template shortcuts. |
 | `default_severity` / `default_author` | `"medium"` / unset | Set the priority and author for new comments. |
 | `keymaps` | `true` | Set to `false` to turn off global shortcuts, or override `add`, `add_range`, `show`, `list` and `pr`. Commands and local view shortcuts still work. |
@@ -350,15 +376,16 @@ LocoReview checks locations against the checkout and saves excerpts with the rep
 
 ### Where your review lives
 
-The review file contains comments, code excerpts, handoff instructions and agent replies. Inspect it before deciding whether to commit it or add it to `.gitignore`. Saved file snapshots, cursor positions and run logs live under `stdpath("state")/locoreview/`. Run `:echo stdpath("state")` to find the state directory. Someone with a copy of the review file can read the discussion but may lack the local transcript.
+The review file contains comments, code excerpts, handoff instructions and agent replies. Inspect it before deciding whether to commit it or add it to `.gitignore`. Saved file snapshots, cursor positions, run patches and logs live under `stdpath("state")/locoreview/`. Run `:echo stdpath("state")` to find the state directory. Someone with a copy of the review file can read the discussion but may lack the local transcript.
 
 ## Troubleshooting
 
 | What you see | What to try |
 | --- | --- |
-| No changes in the diff | Save the file and check `git status`. Check whether the file is untracked or the change is already committed. For committed work, supply a base branch. |
-| A comment disappeared after resolution | Press `a` in the comment browser to show All. |
+| No changes in the diff | Press `W` to check for hidden whitespace changes. Save the file and check `git status`. Check whether the file is untracked or the change is already committed. For committed work, supply a base branch. |
+| A comment disappeared after resolution | Move to the check mark on the line, press `K` there, or press `a` in the comment browser to show All. |
 | **Needs reattachment** | In the diff, move to the replacement line and press `r`. |
 | **Original code changed** | Read the reply with `K`. Resolve with `f` if satisfied, or reattach with `r` on the new line. |
+| **Changes unavailable** | Snapshot capture failed or timed out. Read the report and transcript. Use `D` to see the current checkout, which can include unrelated edits. |
 | A transcript is unavailable | Check the run history in the original checkout. Use `K` for saved replies. |
 | Copy fails during handoff | Check Neovim's clipboard provider with `:checkhealth` or see `:help clipboard`. |

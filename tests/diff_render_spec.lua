@@ -26,7 +26,14 @@ describe("diff layout", function()
     local other = { id = "RV-0003", file = "old", line_ref = "old", line = 10, status = "open" }
     local result = render.build(files, { old, new, other }, nil, resolve, error)
     local layout = result.layout
-    assert.are.same({ "new  +1 -1", "@@ -9,2 +9,2 @@", " same", "-before", "+after", "" }, result.lines)
+    assert.are.same({
+      "old → new  +1 -1  · 2 open",
+      "  Change 1 of 1    Before 9–10 → After 9–10",
+      " same",
+      "-before",
+      "+after",
+      "",
+    }, result.lines)
     assert.are.same({ 1 }, layout.files)
     assert.are.same({ 2 }, layout.hunks)
     assert.are.equal(1, layout.file_rows.old)
@@ -40,6 +47,32 @@ describe("diff layout", function()
     assert.are.equal("after", layout.rows[5].content[10])
     assert.are.equal(2, layout.open_count)
     assert.are.same({ 4 }, layout.open_rows)
+  end)
+
+  it("names the section, shows actual ranges and handles zero and single line sides", function()
+    local files = require("locoreview.git_diff").parse_lines({
+      "diff --git a/one b/one",
+      "@@ -20,2 +20,3 @@ function search()",
+      " a",
+      "-old",
+      "+b",
+      "+c",
+      "diff --git a/two b/two",
+      "new file mode 100644",
+      "@@ -0,0 +1 @@",
+      "+added",
+      "diff --git a/three b/three",
+      "deleted file mode 100644",
+      "@@ -1 +0,0 @@",
+      "-removed",
+    })
+    local result = render.build(files, {})
+    local rows = result.layout.hunks
+    assert.matches("Before 20–21 → After 20–22.*function search%(%)", result.lines[rows[1]])
+    assert.matches("Before — → After 1", result.lines[rows[2]])
+    assert.matches("Before 1 → After —", result.lines[rows[3]])
+    assert.matches("New", result.lines[result.layout.files[2]])
+    assert.matches("Deleted", result.lines[result.layout.files[3]])
   end)
 
   it("counts reviewed files without changing file positions or hunk rows", function()

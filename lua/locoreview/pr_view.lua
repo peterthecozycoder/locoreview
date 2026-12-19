@@ -27,24 +27,21 @@ function M.is_open()
   return state.win ~= nil
 end
 
+function M.whitespace()
+  if M.is_open() and state.whitespace ~= nil then return state.whitespace end
+  return require("locoreview.config").get().ignore_whitespace
+end
+
 local function location() return state.layout.rows[vim.api.nvim_win_get_cursor(state.win)[1]] end
 
 local function wrapped(direction) ui.notify(direction > 0 and "Wrapped to first" or "Wrapped to last") end
 
 local function jump(rows, direction, kind, current)
-  if #rows == 0 then return ui.notify("No " .. kind .. "s in this diff") end
   current = current or vim.api.nvim_win_get_cursor(state.win)[1]
-  local start = direction > 0 and 1 or #rows
-  local target
-  for offset = 0, #rows - 1 do
-    local row = rows[start + direction * offset]
-    if (row - current) * direction > 0 then
-      target = row
-      break
-    end
-  end
-  if not target and #rows > 1 then wrapped(direction) end
-  vim.api.nvim_win_set_cursor(state.win, { target or rows[start], 0 })
+  local target, did_wrap = diff_render.next_row(rows, current, direction)
+  if not target then return ui.notify("No " .. kind .. "s in this diff") end
+  if did_wrap then wrapped(direction) end
+  vim.api.nvim_win_set_cursor(state.win, { target, 0 })
   if kind == "hunk" then vim.cmd("normal! zv") end
 end
 
@@ -59,18 +56,19 @@ local function matching_review(ctx)
   return M.is_open() and state.ctx.root == ctx.root and state.review_file == ctx.review_file
 end
 
-function M.linked_run(ctx, item, transcript, close_browser)
+function M.linked_run(ctx, item, mode, close_browser)
   local reply = replies.latest(item)
   local run = runs.record(runs.directory(ctx, reply.run))
   if not run or run.uid ~= reply.uid or run.review_file ~= ctx.review_file then
     return ui.notify("Linked run unavailable in this checkout")
   end
+  if mode == "changes" then return require("locoreview.saved_diff").run(ctx, run, item.id) end
   local active = matching_review(ctx)
   local win = require("locoreview.run_view").open(
     vim.api.nvim_get_current_win(),
     active and state.ctx or ctx,
     reply.run,
-    transcript,
+    mode == "transcript",
     not active,
     close_browser
   )
@@ -233,10 +231,19 @@ local function draw_row(row)
   local opts = { id = row }
   if items then
     opts.virt_lines = {}
-    local compact = state.compact and state.expanded ~= row
+    local hidden = 0
+    local focused_line = state.layout.rows[state.expanded]
     for i, item in ipairs(items) do
-      local saved = state.saved == item
-      card.append(opts.virt_lines, item, state.width, assignment(item), compact or (state.compact and i > 1), saved)
+      if item.status == "fixed" and not (focused_line and vim.tbl_contains(focused_line.comments, item)) then
+        hidden = hidden + 1
+      else
+        local compact = state.compact and (state.expanded ~= row or i > 1) and item.status ~= "fixed"
+        card.append(opts.virt_lines, item, state.width, assignment(item), compact, state.saved == item)
+      end
+    end
+    if hidden > 0 then
+      opts.virt_text = { { "  ✓ " .. hidden, "DiagnosticOk" } }
+      opts.hl_mode = "combine"
     end
   else
     local label = assignment(state.layout.rows[row].comments[1])
@@ -295,7 +302,9 @@ local function draw_cards()
       state.assigned = state.assigned + 1
     end
     -- Outside-diff rows gain a card when their first reply arrives.
-    if entry.placement then state.layout.cards[entry.row] = entry.item.replies and { entry.item } or nil end
+    if entry.placement then
+      state.layout.cards[entry.row] = (entry.item.replies or entry.item.status == "fixed") and { entry.item } or nil
+    end
     rows[entry.row] = true
     if state.active[id] then state.row_frames[entry.row] = {} end
   end
@@ -382,7 +391,7 @@ local function sync_runs(force)
       if entry and entry.item.thread == item.thread then
         if not vim.deep_equal(fixes.latest(item), fixes.latest(entry.item)) then relocated = true end
         entry.item.assigned_to, entry.item.replies = item.assigned_to, item.replies
-        if state.layout.rows[entry.row].unplaced then
+        if item.status ~= "fixed" and state.layout.rows[entry.row].unplaced then
           local label = diff_render.unplaced_label(item)
           if label ~= entry.placement then
             local row = entry.row - 1
@@ -411,6 +420,12 @@ local function outstanding(direction)
   if #rows == 0 then return ui.notify("All files reviewed") end
   local header = current.index and layout.files[current.index]
   jump(rows, direction, "file", header)
+end
+
+function M.foldtext()
+  local context = state.layout.contexts[vim.v.foldstart]
+  if context and context.index then return diff_render.header(context, true) end
+  return vim.fn.getline(vim.v.foldstart)
 end
 
 local function collapse_reviewed(unfolded)
@@ -459,15 +474,9 @@ local function update_review(file, undo)
     if status == "reviewed" then layout.reviewed = layout.reviewed + 1 end
     if status ~= ctx.status then
       ctx.status = status
-      local line = vim.api.nvim_buf_get_lines(state.buf, row - 1, row, false)[1]
-      vim.api.nvim_buf_set_text(
-        state.buf,
-        row - 1,
-        #diff_render.header(ctx),
-        row - 1,
-        #line,
-        { diff_render.label(status) }
-      )
+      vim.api.nvim_buf_clear_namespace(state.buf, ns, row - 1, row)
+      vim.api.nvim_buf_set_lines(state.buf, row - 1, row, false, { diff_render.header_text(ctx) })
+      style.header(state.buf, ns, row - 1, ctx)
     end
   end
   vim.bo[state.buf].modifiable = false
@@ -535,7 +544,7 @@ local function focus_entry(entry)
   vim.cmd("normal! zvzt")
   vim.api.nvim_win_set_cursor(state.win, { entry.row, 0 })
   vim.cmd("normal! zv")
-  if state.compact or stacked then draw_cards() end
+  if state.compact or stacked or entry.item.status == "fixed" then draw_cards() end
 end
 
 local function queue(filter)
@@ -613,6 +622,7 @@ local function diff_help(labels, all)
   group("Agents")
   add("H")
   add("A")
+  add("P")
   group("Navigate")
   pair("f")
   if all or not state.incremental then pair("u") end
@@ -624,6 +634,7 @@ local function diff_help(labels, all)
   add("go")
   group("View")
   add("C")
+  add("W")
   add("R")
   add("q")
   if all then
@@ -665,55 +676,11 @@ local function build_layout(files)
 end
 
 local function paint(rendered, target, column, unfolded)
-  local lines, digits = rendered.lines, rendered.digits
+  local lines = rendered.lines
   vim.bo[state.buf].modifiable = true
   vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
   vim.bo[state.buf].modifiable = false
-  vim.api.nvim_buf_clear_namespace(state.buf, ns, 0, -1)
-  for row, hint in pairs(state.layout.hints) do
-    vim.api.nvim_buf_set_extmark(state.buf, ns, row - 1, 0, {
-      virt_lines = { { { hint, "Comment" } } },
-      virt_lines_above = true,
-    })
-  end
-  local columns = "%" .. digits .. "s %" .. digits .. "s │ "
-  for row, pair in pairs(rendered.numbers) do
-    local gutter = pair[1] == "" and "LocoReviewAddGutter" or pair[2] == "" and "LocoReviewDeleteGutter" or "LineNr"
-    vim.api.nvim_buf_set_extmark(state.buf, ns, row - 1, 0, {
-      virt_text = { { columns:format(pair[1], pair[2]), gutter } },
-      virt_text_pos = "inline",
-    })
-  end
-  for _, entry in ipairs(rendered.highlights) do
-    local row, group = entry[1], entry[2]
-    if group == "DiffAdd" or group == "DiffDelete" then
-      vim.api.nvim_buf_set_extmark(state.buf, ns, row, 0, {
-        end_row = row + 1,
-        end_col = 0,
-        hl_eol = true,
-        priority = 50,
-        hl_group = "LocoReview" .. group:sub(5),
-      })
-    else
-      vim.api.nvim_buf_set_extmark(state.buf, ns, row, 0, { line_hl_group = group })
-      if group == "LocoReviewFile" then
-        local ctx = rendered.layout.contexts[row + 1]
-        local start = #ctx.file + 2
-        for _, kind in ipairs({ "Add", "Delete" }) do
-          local count = kind == "Add" and ctx.added or ctx.removed
-          local stop = start + 1 + #tostring(count)
-          vim.api.nvim_buf_set_extmark(state.buf, ns, row, start, {
-            end_col = stop,
-            end_right_gravity = false,
-            hl_group = "LocoReview" .. kind .. "Count",
-          })
-          start = stop + 1
-        end
-      end
-    end
-  end
-  style.replacements(state.buf, ns, rendered)
-  style.syntax(state.buf, ns, rendered)
+  style.paint(state.buf, ns, rendered)
   vim.api.nvim_win_set_cursor(state.win, { target, column or 0 })
   collapse_reviewed(unfolded)
 end
@@ -853,8 +820,11 @@ local function attach_maps()
   end
   map("H", M.show_handoff, "Assign comments to an agent")
   map("A", M.show_runs, "View agent runs")
+  map("P", function()
+    with_reply("Choose linked run", function(item) M.linked_run(state.ctx, item, "changes") end)
+  end, "View saved changes for this reply")
   map("T", function()
-    with_reply("Choose linked run", function(item) M.linked_run(state.ctx, item, true) end)
+    with_reply("Choose linked run", function(item) M.linked_run(state.ctx, item, "transcript") end)
   end, "Open latest reply’s run transcript")
   local fix_view = require("locoreview.fix_view")
   map("gl", function()
@@ -924,6 +894,7 @@ local function attach_maps()
     state.compact = not state.compact
     draw_cards()
   end, "Toggle compact comments")
+  map("W", M.show_whitespace, "Whitespace · hide trailing / show all / ignore all")
   map("F", M.show_files, "Review overview and changed files")
   map("m", function() mark(false) end, "Toggle file reviewed")
   map("M", function() mark(true) end, "Mark reviewed and advance")
@@ -945,6 +916,14 @@ local function attach_maps()
 end
 
 -- Entry point for the clickable winbar hint.
+function M.show_whitespace()
+  if not M.is_open() then return end
+  local cycle = { trailing = false, [false] = true, [true] = "trailing" }
+  local previous = state.whitespace
+  state.whitespace = cycle[M.whitespace()]
+  if not M.refresh() then state.whitespace = previous end
+end
+
 function M.show_help()
   if M.is_open() then state.help() end
 end
@@ -1018,6 +997,11 @@ function M.jump_to_run(run, close, target, standalone)
   local owner = vim.api.nvim_get_current_win()
   local function jump_to(item)
     if not item or not vim.api.nvim_win_is_valid(owner) then return end
+    local latest = replies.latest(item)
+    if latest and latest.uid ~= run.uid and not runs.is_active(run) then
+      -- Opening a historical report must never jump to a newer attempt.
+      return require("locoreview.saved_diff").run(ctx, run, item.id)
+    end
     if standalone then
       if not M.open(ctx.base) then return end
     elseif not matching_review(ctx) or not M.refresh() then
@@ -1042,7 +1026,8 @@ function M.refresh(items, incremental)
   if items and state.ctx and (root ~= state.ctx.root or path ~= state.review_file) then return end
   local ctx = runs.context(root, path, state.base)
   if not ctx then return ui.notify("Open a review in a Git checkout", vim.log.levels.ERROR) end
-  local files, err, review = checkpoints.capture(ctx, state.review)
+  local whitespace = M.whitespace()
+  local files, err, review = checkpoints.capture(ctx, state.review, whitespace)
   if files and err then ui.notify(err, vim.log.levels.WARN) end
   if not files then
     ui.notify(err, vim.log.levels.ERROR)
@@ -1074,7 +1059,7 @@ function M.refresh(items, incremental)
   if (switching or changed_context) and saved then
     progress.write(state.ctx, progress.cursor_key(state.incremental), saved)
   end
-  state.review, state.needs_refresh = review, false
+  state.review, state.needs_refresh, state.filter = review, false, whitespace
   if changed_context then
     saved = nil
     for _, key in ipairs({ "handoff_win", "runs_win", "browser", "files_win" }) do
@@ -1090,7 +1075,12 @@ function M.refresh(items, incremental)
   state.incremental, state.items = incremental, items
   state.resolve, state.read_legacy = anchor.review_resolver(state.base, false), anchor.reader(state.base)
   local rendered = build_layout(files)
-  if incremental and #files == 0 and next(review.records) and not vim.tbl_contains(review.status, "changed") then
+  if not incremental and #files == 0 and whitespace then
+    rendered.lines[1] = "  No visible changes · W Cycle whitespace filter"
+  end
+  if incremental and #files == 0 and review.hidden then
+    rendered.lines[1] = "  No changes since last review · Whitespace hidden · W Cycle filter"
+  elseif incremental and #files == 0 and next(review.records) and not vim.tbl_contains(review.status, "changed") then
     rendered.lines[1] = "  All files reviewed · S Show full diff"
   end
   if incremental and review.unavailable > 0 then
@@ -1134,7 +1124,8 @@ function M.open(base, incremental, hints)
     state.collapse_reviewed = require("locoreview.config").get().collapse_reviewed
     if state.collapse_reviewed then
       local win = vim.wo[state.win]
-      win.foldmethod, win.foldtext, win.foldminlines = "manual", "getline(v:foldstart)", 0
+      win.foldmethod, win.foldtext, win.foldminlines = "manual", "v:lua.require'locoreview.pr_view'.foldtext()", 0
+      vim.opt_local.fillchars:append({ fold = " " })
     end
     vim.wo[state.win].number, vim.wo[state.win].relativenumber = false, false
     local group = vim.api.nvim_create_augroup("locoreview_run_status", { clear = true })
@@ -1166,15 +1157,19 @@ function M.open(base, incremental, hints)
         state.win = vim.api.nvim_get_current_win()
         update_bar()
         local row = vim.api.nvim_win_get_cursor(state.win)[1]
-        if state.compact and row ~= state.expanded then
-          local previous = state.expanded
-          state.expanded = row
-          for _, changed in ipairs({ previous, row }) do
-            if state.layout.cards[changed] then
-              if state.row_frames[changed] then state.row_frames[changed] = {} end
-              draw_row(changed)
-            end
+        if row == state.expanded then return end
+        local redraw = {}
+        for _, cursor in ipairs({ state.expanded, row }) do
+          if state.compact and state.layout.cards[cursor] then redraw[cursor] = true end
+          local loc = state.layout.rows[cursor]
+          for _, item in ipairs(loc and loc.comments or {}) do
+            if item.status == "fixed" then redraw[state.layout.positions[item.id].row] = true end
           end
+        end
+        state.expanded = row
+        for changed in pairs(redraw) do
+          if state.row_frames[changed] then state.row_frames[changed] = {} end
+          draw_row(changed)
         end
       end,
     })

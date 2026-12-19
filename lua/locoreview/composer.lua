@@ -4,7 +4,10 @@ local ui = require("locoreview.ui")
 local util = require("locoreview.util")
 local panel = require("locoreview.panel")
 local intents = require("locoreview.types").INTENTS
-local next_intent = { [""] = "question", question = "suggestion", suggestion = "bug", bug = "nit", nit = "" }
+local intent_choices = {}
+for _, value in ipairs({ "bug", "question", "suggestion", "nit", "" }) do
+  table.insert(intent_choices, { name = intents[value] or "Comment", value = value })
+end
 local next_priority = { low = "medium", medium = "high", high = "low" }
 local next_status = { open = "fixed", fixed = "blocked", blocked = "wontfix", wontfix = "open" }
 
@@ -31,6 +34,14 @@ local function append(input, text)
   local empty = value(input) == ""
   if not empty then table.insert(lines, 1, "") end
   api.nvim_buf_set_lines(input.buf, empty and 0 or -1, -1, false, lines)
+end
+
+local function replace_query(input, start, text)
+  local row, col = unpack(api.nvim_win_get_cursor(input.win))
+  local lines = vim.split(text or "", "\n", { plain = true })
+  api.nvim_buf_set_text(input.buf, row - 1, start, row - 1, col, lines)
+  local last = (#lines == 1 and start or 0) + #lines[#lines]
+  api.nvim_win_set_cursor(input.win, { row + #lines - 1, last })
 end
 
 function M.open(item, on_submit)
@@ -128,7 +139,7 @@ function M.open(item, on_submit)
     local priority = " " .. severity:upper() .. " "
     local full = width >= 80 or not status and width >= 58
     local intent_label = intents[intent] or "Comment"
-    local meta = "  " .. intent_label .. (full and "  Ctrl-L Intent" or width >= 44 and "  ^L" or "")
+    local meta = "  " .. intent_label .. (full and "  / Intent" or width >= 44 and "  /" or "")
     if status then
       meta = meta .. "    " .. ui.statuses[status] .. (full and "  Ctrl-T Status" or width >= 44 and "  ^T" or "")
     end
@@ -147,6 +158,8 @@ function M.open(item, on_submit)
     panel.clear(buf)
     panel.line(buf, 1, "LocoReviewFile")
     panel.span(buf, 1, 2, 2 + #intent_label, "LocoReviewAction")
+    local slash = lines[1]:find("/", 1, true)
+    if slash then panel.span(buf, 1, slash - 1, slash + (full and #" Intent" or 0), "LocoReviewSubtle") end
     for start, stop in lines[1]:gmatch("()Ctrl%-%u %a+()") do
       panel.span(buf, 1, start - 1, stop - 1, "LocoReviewSubtle")
     end
@@ -201,11 +214,7 @@ function M.open(item, on_submit)
   local function apply_template(t, active, start)
     local function fill(input, text)
       if input ~= active then return append(input, text) end
-      local row, col = unpack(api.nvim_win_get_cursor(input.win))
-      local lines = vim.split(text or "", "\n", { plain = true })
-      api.nvim_buf_set_text(input.buf, row - 1, start, row - 1, col, lines)
-      local last = (#lines == 1 and start or 0) + #lines[#lines]
-      api.nvim_win_set_cursor(input.win, { row + #lines - 1, last })
+      replace_query(input, start, text)
     end
     fill(issue, t.issue)
     fill(change, t.requested_change)
@@ -226,6 +235,14 @@ function M.open(item, on_submit)
     end)
   end
 
+  local function apply_intent(choice, input, start)
+    replace_query(input, start)
+    intent = choice.value
+    layout()
+  end
+  local sources = { ["/"] = { title = "Intent", items = intent_choices, accept = apply_intent } }
+  if #templates > 0 then sources["@"] = { title = "Templates", items = templates, accept = apply_template } end
+
   layout()
   api.nvim_set_current_win(issue.win)
   layout()
@@ -244,10 +261,6 @@ function M.open(item, on_submit)
     map("<C-s>", submit, "Save and close", both)
     map("<Tab>", switch, "Switch field", both)
     map("<S-Tab>", switch, "Switch field", both)
-    map("<C-l>", function()
-      intent = next_intent[intent]
-      layout()
-    end, "Cycle intent", both)
     if #templates > 0 then map("<C-p>", template, "Insert template", both) end
     map("<C-g>", function()
       severity = next_priority[severity]
@@ -261,15 +274,9 @@ function M.open(item, on_submit)
     end
     map("<C-c>", close, "Discard draft", both)
     table.insert(rows, { "Insert mode" })
-    if #templates > 0 then
-      table.insert(rows, { "@", "Find template" })
-      input.dismiss = require("locoreview.template_menu").attach(
-        input,
-        templates,
-        group,
-        function(t, start) apply_template(t, input, start) end
-      )
-    end
+    table.insert(rows, { "/", "Set intent" })
+    if sources["@"] then table.insert(rows, { "@", "Find template" }) end
+    input.dismiss = require("locoreview.completion").attach(input, sources, group)
     table.insert(rows, { "Esc", "Normal mode" })
     table.insert(rows, { "? / q", "Type ? or q" })
     table.insert(rows, { "Normal mode" })

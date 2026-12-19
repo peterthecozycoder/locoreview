@@ -37,6 +37,7 @@ function M.setup()
     "BarMode",
     { bg = blend(panel, info.fg or fg, 0.10), fg = blend(fg, info.fg or fg, 0.42), ctermfg = info.ctermfg }
   )
+  define("FileBar", { bg = blend(bg, fg, 0.10), fg = fg })
   define("File", { bg = blend(bg, fg, 0.10), fg = fg, bold = true })
   define("Hunk", { bg = blend(bg, info.fg or fg, 0.08), fg = blend(fg, info.fg or fg, 0.65), ctermfg = info.ctermfg })
   define("Action", { fg = info.fg, ctermfg = info.ctermfg, bold = true })
@@ -55,58 +56,97 @@ function M.setup()
   end
 end
 
--- Strip shared characters on both ends, keeping byte offsets for extmarks.
-local function replacement(buf, ns, lines, removed, added, offset)
-  local a, b = lines[removed], lines[added]
-  if #a > 1024 or #b > 1024 then return end
-  local left, right = vim.fn.split(a:sub(2), "\\zs"), vim.fn.split(b:sub(2), "\\zs")
-  local first, start, tail = 1, 1, 0
-  while left[first] and left[first] == right[first] do
-    start = start + #left[first]
-    first = first + 1
+-- Diff characters as lines, then translate back to extmark byte columns.
+-- The first byte of each row is the patch prefix.
+local function characters(lines, row)
+  if #lines[row] > 1024 then return end
+  local chars = vim.fn.split(lines[row]:sub(2), "\\zs")
+  if #chars == 0 then return end
+  local cols = { 1 }
+  for i, ch in ipairs(chars) do
+    cols[i + 1] = cols[i] + #ch
   end
-  local i, j = #left, #right
-  while i >= first and j >= first and left[i] == right[j] do
-    tail = tail + #left[i]
-    i, j = i - 1, j - 1
+  return { row = row, text = table.concat(chars, "\n") .. "\n", cols = cols, size = #chars }
+end
+
+local function compare(a, b)
+  if not a or not b then return 0 end
+  local diff = vim.text and vim.text.diff or vim.diff
+  -- Group nearby edits so shared letters inside a replacement (query → term)
+  -- don't fragment the highlight. Distinct edits farther apart stay separate.
+  local edits = diff(a.text, b.text, { result_type = "indices", interhunkctxlen = 2 })
+  local changed = 0
+  for _, edit in ipairs(edits) do
+    changed = changed + edit[2] + edit[4]
   end
-  if start == 1 and tail == 0 then return end
-  local function span(row, kind)
-    local stop = #lines[row] - tail
-    if stop > start then
-      vim.api.nvim_buf_set_extmark(buf, ns, offset + row - 1, start, {
-        end_col = stop,
-        hl_group = "LocoReview" .. kind .. "Text",
+  return 1 - changed / (a.size + b.size), edits
+end
+
+local function replacements(buf, ns, lines, removed, added, offset)
+  if #removed == 0 or #added == 0 then return end
+  local function span(line, start, count, group)
+    if count > 0 then
+      vim.api.nvim_buf_set_extmark(buf, ns, offset + line.row - 1, line.cols[start], {
+        end_col = line.cols[start + count],
+        hl_group = group,
         priority = 75,
       })
     end
   end
-  span(removed, "Delete")
-  span(added, "Add")
-end
-
--- Only pair equal-sized replacement blocks. Insertions can shift alignment.
-function M.replacements(buf, ns, rendered, first_row)
-  local numbers, row = rendered.numbers, 1
-  while row <= #rendered.lines do
-    if numbers[row] and numbers[row][2] == "" then
-      local removed = row
-      while numbers[row] and numbers[row][2] == "" do
-        row = row + 1
+  -- Align the shorter side in order, allowing inserted or deleted rows
+  -- between matches. Bound the search for large rewrites.
+  local short, long = removed, added
+  if #removed > #added then
+    short, long = added, removed
+  end
+  local extra = #long - #short
+  if extra > 0 and #short * (extra + 1) > 256 then return end
+  local candidates, first = {}, 1
+  for i, row in ipairs(short) do
+    local line = characters(lines, row)
+    local best, match, edits, old, new = 0
+    for j = first, i + extra do
+      local a, b = line, candidates[j] or characters(lines, long[j])
+      if extra > 0 then candidates[j] = b end
+      if short == added then
+        a, b = b, a
       end
-      local added = row
-      while numbers[row] and numbers[row][1] == "" do
-        row = row + 1
+      local score, changes = compare(a, b)
+      if score > best then
+        best, match, edits, old, new = score, j, changes, a, b
       end
-      if added - removed == row - added then
-        for offset = 0, row - added - 1 do
-          replacement(buf, ns, rendered.lines, removed + offset, added + offset, first_row or 0)
-        end
+    end
+    if match and (extra == 0 or best >= 0.4) then
+      for _, edit in ipairs(edits) do
+        local x, n, y, m = unpack(edit)
+        span(old, x, n, "LocoReviewDeleteText")
+        span(new, y, m, "LocoReviewAddText")
       end
+      first = match + 1
     else
-      row = row + 1
+      first = first + 1
     end
   end
+end
+
+function M.replacements(buf, ns, rendered, first_row)
+  local removed, added = {}, {}
+  local function flush()
+    replacements(buf, ns, rendered.lines, removed, added, first_row or 0)
+    removed, added = {}, {}
+  end
+  for row, text in ipairs(rendered.lines) do
+    local pair = rendered.numbers[row]
+    if pair and pair[2] == "" then
+      if #added > 0 then flush() end
+      table.insert(removed, row)
+    elseif pair and pair[1] == "" then
+      table.insert(added, row)
+    elseif text:sub(1, 1) ~= "\\" and (#removed > 0 or #added > 0) then
+      flush()
+    end
+  end
+  flush()
 end
 
 -- Parse only the visible source. Keep a row map because the opposite side
@@ -176,6 +216,71 @@ function M.syntax(buf, ns, rendered)
       if new_path then pcall(highlight_side, buf, ns, new_path, new, new_rows) end
     end
   end
+end
+
+local function background(buf, ns, row, group)
+  vim.api.nvim_buf_set_extmark(buf, ns, row, 0, {
+    end_row = row + 1,
+    end_col = 0,
+    end_right_gravity = false,
+    hl_eol = true,
+    hl_group = group,
+    priority = 50,
+  })
+end
+
+function M.header(buf, ns, row, ctx)
+  background(buf, ns, row, "LocoReviewFileBar")
+  local start = 0
+  for _, part in ipairs(require("locoreview.diff_render").header(ctx)) do
+    local stop = start + #part[1]
+    vim.api.nvim_buf_set_extmark(buf, ns, row, start, { end_col = stop, hl_group = part[2], priority = 110 })
+    start = stop
+  end
+end
+
+function M.paint(buf, ns, rendered)
+  local digits = rendered.digits
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for row, hint in pairs(rendered.layout.hints) do
+    vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
+      virt_lines = { { { hint, "Comment" } } },
+      virt_lines_above = true,
+    })
+  end
+  local columns = "%" .. digits .. "s %" .. digits .. "s │ "
+  for row, pair in pairs(rendered.numbers) do
+    local gutter = pair[1] == "" and "LocoReviewAddGutter" or pair[2] == "" and "LocoReviewDeleteGutter" or "LineNr"
+    vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
+      virt_text = { { columns:format(pair[1], pair[2]), gutter } },
+      virt_text_pos = "inline",
+    })
+  end
+  for _, entry in ipairs(rendered.highlights) do
+    local row, group = entry[1], entry[2]
+    if group == "DiffAdd" or group == "DiffDelete" then
+      background(buf, ns, row, "LocoReview" .. group:sub(5))
+    elseif group == "LocoReviewFile" then
+      M.header(buf, ns, row, rendered.layout.contexts[row + 1])
+    elseif group == "LocoReviewHunk" then
+      background(buf, ns, row, group)
+      local title = rendered.lines[row + 1]
+      for _, label in ipairs({ "Before", "After" }) do
+        local first, last = title:find(label, 1, true)
+        vim.api.nvim_buf_set_extmark(
+          buf,
+          ns,
+          row,
+          first - 1,
+          { end_col = last, hl_group = "LocoReviewSubtle", priority = 100 }
+        )
+      end
+    else
+      vim.api.nvim_buf_set_extmark(buf, ns, row, 0, { line_hl_group = group })
+    end
+  end
+  M.replacements(buf, ns, rendered)
+  M.syntax(buf, ns, rendered)
 end
 
 return M

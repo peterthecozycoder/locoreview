@@ -126,18 +126,35 @@ local function matches(a, b)
     and (a.oid and a.oid == b.oid or not a.oid and a.digest == b.digest)
 end
 
+local function target_bytes(view, file, tracked)
+  local target = view.targets[file.file]
+  if view.rev.base then
+    if not target.present then return "" end
+    return git(view.ctx, "cat-file", "blob", target.oid)
+  end
+  local current, err, bytes = checkout_target(view.ctx, file, nil, tracked)
+  if not current or not matches(current, target) then return nil, err or stale end
+  return bytes or ""
+end
+
+local function since_mark(view, path, record, before)
+  local after, err = target_bytes(view, { file = path }, view.tracked)
+  if not after then return nil, err end
+  return diff.between(record, before, path, view.targets[path], after, view.whitespace)
+end
+
 local function statuses(view, previous)
   local old_status = view.status
-  view.status = {}
+  view.status, view.hidden = {}, false
   for path, target in pairs(view.targets) do
     local source = view.sources[path] or path
     local record = view.records[source]
-    if
-      record
-      and record.present
-      and not (previous and vim.deep_equal(record, previous[source]) and old_status[path] ~= "unreviewed")
-    then
-      local bytes, err = M.snapshot(view, record)
+    local cached = previous and old_status[path] ~= "unreviewed" and vim.deep_equal(record, previous[source])
+    local bytes
+    if not cached then view.patches[path] = nil end
+    if record and record.present and not cached then
+      local err
+      bytes, err = M.snapshot(view, record)
       if not bytes then
         require("locoreview.ui").notify(err, vim.log.levels.WARN)
         record = nil
@@ -146,7 +163,26 @@ local function statuses(view, previous)
     view.status[path] = not record and "unreviewed"
       or source == path and matches(target, record) and "reviewed"
       or "changed"
+    -- Keep the exact snapshot intact so showing whitespace restores the change.
+    if
+      view.whitespace
+      and view.status[path] == "changed"
+      and source == path
+      and target.present
+      and record.present
+      and record.mode == target.mode
+    then
+      if not cached then
+        local patch, err = since_mark(view, path, record, bytes)
+        if err then return nil, err end
+        view.patches[path] = patch or false
+      end
+      if view.patches[path] == false then
+        view.status[path], view.hidden = "reviewed", true
+      end
+    end
   end
+  return true
 end
 
 local function committed_renames(view, missing, present)
@@ -242,15 +278,17 @@ end
 
 -- Pin both revisions. For a mutable checkout, bracket target reads with
 -- identical patches so a concurrent edit cannot silently advance the mark.
-function M.capture(ctx, previous)
+function M.capture(ctx, previous, whitespace)
+  if whitespace == nil then whitespace = require("locoreview.config").get().ignore_whitespace end
   local rev, err = comparison(ctx)
   if not rev then return nil, err end
   local files
-  files, err = diff.parse(rev.base, rev.head)
+  files, err = diff.parse(rev.base, rev.head, whitespace)
   if not files then return nil, err end
   local key = sha(table.concat({ ctx.review_file, rev.branch, ctx.base or "" }, "\0"))
   local dir = ctx.dir .. "/reviews/" .. key
   local view = { ctx = ctx, rev = rev, dir = dir, path = dir .. "/manifest.json", targets = {}, files = files }
+  view.whitespace, view.patches = whitespace, {}
   view.records, err = store.load(view)
   if not view.records then return files, err end
   view.full, view.sources = files, {}
@@ -267,26 +305,17 @@ function M.capture(ctx, previous)
       if not view.targets[path] then return files, err end
     end
     if #files > 0 then
-      local check = diff.parse(nil, rev.head)
+      local check = diff.parse(nil, rev.head, whitespace)
       if not check or #check ~= #files then return files, stale end
       for i, file in ipairs(files) do
         if file.diff_hash ~= check[i].diff_hash then return files, stale end
       end
     end
   end
-  statuses(view)
+  local ok
+  ok, err = statuses(view)
+  if not ok then return files, err end
   return files, nil, view
-end
-
-local function target_bytes(view, file, tracked)
-  local target = view.targets[file.file]
-  if view.rev.base then
-    if not target.present then return "" end
-    return git(view.ctx, "cat-file", "blob", target.oid)
-  end
-  local current, err, bytes = checkout_target(view.ctx, file, nil, tracked)
-  if not current or not matches(current, target) then return nil, err or stale end
-  return bytes or ""
 end
 
 function M.context_lines(view, file)
@@ -313,15 +342,16 @@ function M.incremental(view)
       end
     elseif status == "changed" then
       local record = view.records[view.sources[path] or path]
-      local before, err = ""
-      if record.present then
-        before, err = M.snapshot(view, record)
+      patch = view.patches[path]
+      if not patch then
+        local before, err = ""
+        if record.present then
+          before, err = M.snapshot(view, record)
+        end
+        if not before then return nil, err end
+        patch, err = since_mark(view, path, record, before)
+        if err then return nil, err end
       end
-      if not before then return nil, err end
-      local after
-      after, err = target_bytes(view, file, view.tracked)
-      if not after then return nil, err end
-      patch = diff.between(record, before, path, view.targets[path], after)
       if patch and file.extra then
         patch.extra = true
         view.extra = view.extra + 1
@@ -382,8 +412,7 @@ local function update(view, file, undo)
     view.sources = {}
   end
   view.records = records
-  statuses(view, previous)
-  return true
+  return statuses(view, previous)
 end
 
 function M.update(view, file, undo)

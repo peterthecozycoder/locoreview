@@ -6,7 +6,7 @@ local anchor = require("locoreview.anchor")
 
 -- Resolve against the current checkout even when reviewing a committed branch.
 local function in_hunk(file, first, last)
-  local files, err = require("locoreview.git_diff").parse()
+  local files, err = require("locoreview.git_diff").parse(nil, nil, require("locoreview.pr_view").whitespace())
   if not files then return nil, err end
   for _, change in ipairs(files) do
     if change.file == file then
@@ -83,6 +83,8 @@ local function versions_for(item)
     local last = line + #captured.selected - 1
     local range = last == line and tostring(line) or line .. "-" .. last
     table.insert(versions, {
+      file = file,
+      line = line,
       title = ("%s · %s:%s"):format(label, file, range),
       text = table.concat(captured.selected, "\n") .. "\n",
     })
@@ -105,15 +107,7 @@ function M.compare(item)
   local latest = table.remove(versions)
   local function show(previous)
     if not previous then return end
-    local diff = vim.text and vim.text.diff or vim.diff
-    local patch = diff(previous.text, latest.text, { ctxlen = 3 })
-    local lines = { "--- " .. previous.title, "+++ " .. latest.title }
-    vim.list_extend(lines, vim.split(patch == "" and "Identical excerpts" or patch, "\n", { trimempty = true }))
-    require("locoreview.preview").open(lines, "Saved excerpts", {
-      { "---", "Earlier excerpt" },
-      { "+++", "Latest saved primary fix" },
-    })
-    vim.bo.filetype = "diff"
+    require("locoreview.saved_diff").excerpts(previous, latest)
   end
   if #versions == 1 then return show(versions[1]) end
   vim.ui.select(

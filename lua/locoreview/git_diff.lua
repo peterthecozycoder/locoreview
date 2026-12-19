@@ -3,6 +3,7 @@
 ---@field text string Includes the diff prefix.
 ---@field old_line? integer
 ---@field new_line? integer
+---@field crlf? boolean
 
 ---@class Locoreview.Hunk
 ---@field header string
@@ -17,6 +18,7 @@
 ---@field old_file string Original path before a rename.
 ---@field status "modified"|"added"|"deleted"|"renamed"|"binary"
 ---@field deleted? boolean
+---@field metadata? string
 ---@field stats { added: integer, removed: integer }
 ---@field diff_hash string
 ---@field hunks Locoreview.Hunk[]
@@ -76,15 +78,8 @@ local function flush(files, current, current_hunk, raw_for_hash)
   table.insert(files, current)
 end
 
--- Parse a git diff.
---
--- base_ref  nil   → diff working tree against HEAD (all uncommitted changes)
---           string → diff that ref...HEAD (PR / branch-comparison style)
---
----@param base_ref string?
----@param head string? Pinned target commit
----@return Locoreview.FileDiff[]? files, string? error
-function M.parse(base_ref, head)
+-- Share the patch format with immutable agent-run comparisons.
+function M.command(whitespace)
   local cmd = {
     "git",
     "-c",
@@ -92,13 +87,26 @@ function M.parse(base_ref, head)
     "-c",
     "diff.suppressBlankEmpty=false",
     "diff",
+    "--no-relative",
+    "--no-ext-diff",
+    "--no-textconv",
     "--find-renames",
     "--unified=" .. M.context_size,
     "--no-color",
     "--src-prefix=a/",
     "--dst-prefix=b/",
   }
-  if require("locoreview.config").get().ignore_whitespace then table.insert(cmd, "-w") end
+  if whitespace then table.insert(cmd, whitespace == "trailing" and "--ignore-space-at-eol" or "-w") end
+  return cmd
+end
+
+---@param base_ref string? Compare the merge base with head, or the working tree against head when nil.
+---@param head string? Pinned target commit
+---@param whitespace? boolean|"trailing"
+---@return Locoreview.FileDiff[]? files, string? error
+function M.parse(base_ref, head, whitespace)
+  if whitespace == nil then whitespace = require("locoreview.config").get().ignore_whitespace end
+  local cmd = M.command(whitespace)
   head = head or "HEAD"
   table.insert(cmd, base_ref and base_ref .. "..." .. head or head)
   table.insert(cmd, "--")
@@ -116,8 +124,8 @@ function M.parse_lines(raw)
   local in_header = false -- true while parsing file header (before first @@)
   local raw_for_hash = {} -- raw diff lines for the current file
 
-  for _, line in ipairs(raw) do
-    line = line:gsub("\r$", "")
+  for _, raw_line in ipairs(raw) do
+    local line = raw_line:gsub("\r$", "")
     -- ── New file section ────────────────────────────────────────────────────
     if line:match("^diff %-%-git ") then
       flush(files, current, current_hunk, raw_for_hash)
@@ -135,7 +143,7 @@ function M.parse_lines(raw)
         diff_hash = "",
       }
     elseif current then
-      table.insert(raw_for_hash, line)
+      table.insert(raw_for_hash, raw_line)
 
       -- ── Transition from header → hunk mode on @@ ─────────────────────────
       if in_header and line:match("^@@ ") then
@@ -155,6 +163,10 @@ function M.parse_lines(raw)
           current.old_file = path_text(line:sub(13))
         elseif line:match("^rename to ") then
           current.file = path_text(line:sub(11))
+        elseif line:match("^old mode ") then
+          current.old_mode = line:sub(10)
+        elseif line:match("^new mode ") then
+          current.metadata = current.old_mode .. " → " .. line:sub(10)
         elseif line:match("^Binary files") then
           current.status = "binary"
         end
@@ -191,7 +203,7 @@ function M.parse_lines(raw)
           table.insert(current_hunk.lines, {
             type = "add",
             text = line,
-            old_line = nil,
+            crlf = line ~= raw_line or nil,
             new_line = current_hunk._new,
           })
           current_hunk._new = current_hunk._new + 1
@@ -201,7 +213,7 @@ function M.parse_lines(raw)
             type = "remove",
             text = line,
             old_line = current_hunk._old,
-            new_line = nil,
+            crlf = line ~= raw_line or nil,
           })
           current_hunk._old = current_hunk._old + 1
           current.stats.removed = current.stats.removed + 1
@@ -230,7 +242,8 @@ function M.parse_lines(raw)
 end
 
 -- Use Neovim's xdiff binding so private snapshots never need temporary paths.
-function M.between(record, before, path, target, after)
+function M.between(record, before, path, target, after, whitespace)
+  if whitespace == nil then whitespace = require("locoreview.config").get().ignore_whitespace end
   local renamed = record.path ~= path
   local binary = before:find("%z") or after:find("%z")
   local raw = { "diff --git a/file b/file" }
@@ -238,7 +251,8 @@ function M.between(record, before, path, target, after)
     local unified = (vim.text and vim.text.diff or vim.diff)(before, after, {
       result_type = "unified",
       ctxlen = M.context_size,
-      ignore_whitespace = require("locoreview.config").get().ignore_whitespace or false,
+      ignore_whitespace = whitespace == true,
+      ignore_whitespace_change_at_eol = whitespace == "trailing",
     })
     vim.list_extend(raw, vim.split(unified, "\n", { plain = true }))
   end
@@ -250,11 +264,8 @@ function M.between(record, before, path, target, after)
     or file.deleted and "deleted"
     or not record.present and "added"
     or "modified"
-  local metadata = {}
-  if renamed then table.insert(metadata, record.path .. " → " .. path) end
-  if record.mode ~= target.mode then table.insert(metadata, record.mode .. " → " .. target.mode) end
-  if #metadata > 0 then file.metadata = table.concat(metadata, " · ") end
-  if #file.hunks == 0 and not binary and not file.metadata then return nil end
+  if record.mode ~= target.mode then file.metadata = record.mode .. " → " .. target.mode end
+  if #file.hunks == 0 and not binary and not renamed and not file.metadata then return nil end
   if #file.hunks > 0 then file.baseline = vim.split(before, "\r?\n") end
   return file
 end

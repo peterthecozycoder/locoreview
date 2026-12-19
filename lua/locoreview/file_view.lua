@@ -2,29 +2,20 @@
 local M = {}
 local api = vim.api
 local panel = require("locoreview.panel")
-local labels = { unreviewed = "○ Unreviewed", reviewed = "✓ Reviewed", changed = "↻ Changed" }
-local colors = { reviewed = "DiagnosticOk", changed = "DiagnosticWarn", unreviewed = "LocoReviewSubtle" }
+local render_diff = require("locoreview.diff_render")
+local labels, colors = render_diff.labels, render_diff.colors
 local filters = { "All", "Needs review", "Open comments" }
 
 function M.open(owner, layout, incremental, jump)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
-  local counts, added, removed, remaining = {}, 0, 0, 0
+  local added, removed, remaining, outside = 0, 0, 0, layout.open_count
   for _, header in ipairs(layout.files) do
     local file = layout.contexts[header]
-    counts[header] = 0
+    outside = outside - file.open
     if file.status ~= "reviewed" then remaining = remaining + 1 end
     added, removed = added + file.added, removed + file.removed
   end
-  local outside = layout.open_count
-  for _, entry in pairs(layout.positions) do
-    local header = layout.file_rows[entry.file]
-    if header and entry.item.status == "open" then
-      counts[header] = counts[header] + 1
-      outside = outside - 1
-    end
-  end
-
   local win, visible
   local filter, query = 1, ""
   local function close()
@@ -67,7 +58,7 @@ function M.open(owner, layout, incremental, jump)
     local target
     for _, header in ipairs(layout.files) do
       local ctx = layout.contexts[header]
-      local count = counts[header]
+      local count = ctx.open
       local match = filter == 1 or filter == 2 and ctx.status ~= "reviewed" or filter == 3 and count > 0
       if match and ctx.file:lower():find(query:lower(), 1, true) then
         table.insert(lines, "")

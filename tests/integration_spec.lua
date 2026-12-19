@@ -27,9 +27,7 @@ describe("comment workflow", function()
     vim.cmd("ReviewShow")
     assert.matches("Suggestion", table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"))
     press("e")
-    for _ = 1, 3 do
-      press("<C-l>")
-    end
+    require("tests.helpers").keys("i/comment<CR><Esc>")
     press("<C-s>")
     assert.is_nil(store.load(path)[1].intent)
     assert.is_nil(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("Suggestion"))

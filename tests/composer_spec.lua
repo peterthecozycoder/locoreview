@@ -1,4 +1,5 @@
 local press = require("tests.helpers").press
+local keys = require("tests.helpers").keys
 describe("comment editor", function()
   local buf, win, frame, submitted, select
   before_each(function()
@@ -21,9 +22,6 @@ describe("comment editor", function()
         return true
       end
     )
-  end
-  local function keys(sequence)
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(sequence, true, false, true), "mx", false)
   end
   local function metadata() return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(frame), 0, 1, false)[1] end
   local function help_text()
@@ -91,7 +89,7 @@ describe("comment editor", function()
   end)
   it("appends a template without losing text, intent, or priority", function()
     open({ issue = "My note", requested_change = "My fix", severity = "low" })
-    press("<C-l>")
+    keys("i/qu<CR><Esc>")
     local selected
     vim.ui.select = function(list, _, choose)
       selected = list[1]
@@ -158,6 +156,28 @@ describe("comment editor", function()
     assert.are.equal("peter@test\n@nobody\n@test literal\nok", submitted.issue)
     assert.are.equal("", submitted.requested_change)
     assert.is_nil(submitted.intent)
+  end)
+  it("selects an intent in either field without inserting text or requiring templates", function()
+    local config = require("locoreview.config")
+    local original = config.get()
+    config.setup({ comment_templates = {} })
+    open({ issue = "Suffix", severity = "high" })
+    config.setup(original)
+    assert.are.equal("", vim.fn.maparg("<C-l>", "i"))
+    keys("i/bu<CR>Before <Tab>/ni<CR>Fix<Esc>")
+    assert.matches("Nit", metadata())
+    press("<C-s>")
+    assert.are.same({ issue = "Before Suffix", requested_change = "Fix", intent = "nit", severity = "high" }, submitted)
+  end)
+  it("keeps paths and cancelled queries literal and shares navigation with templates", function()
+    open()
+    keys("i/a/b<CR>https://example.com/q<CR>/bu<Esc> literal<CR>/<Down><CR>@miss<CR><Esc>")
+    press("<C-s>")
+    assert.are.equal("question", submitted.intent)
+    assert.are.equal(
+      "/a/b\nhttps://example.com/q\n/bu literal\nWhat test would catch a regression here?",
+      submitted.issue
+    )
   end)
   it("saves a multiline comment with no required suggestion", function()
     open()

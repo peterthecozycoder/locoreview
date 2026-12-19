@@ -96,7 +96,7 @@ M.defaults = {
     backend = "auto",
   },
   diff_only = false,
-  ignore_whitespace = false,
+  ignore_whitespace = "trailing",
   collapse_reviewed = true,
 }
 
@@ -133,8 +133,8 @@ local VALID_PICKER_BACKEND = {
 function M.normalize(opts)
   local normalized = deep_merge(M.defaults, opts or {})
 
-  if type(normalized.ignore_whitespace) ~= "boolean" then
-    return nil, string.format("ignore_whitespace must be a boolean, got: %s", type(normalized.ignore_whitespace))
+  if normalized.ignore_whitespace ~= "trailing" and type(normalized.ignore_whitespace) ~= "boolean" then
+    return nil, 'ignore_whitespace must be a boolean or "trailing"'
   end
 
   if type(normalized.collapse_reviewed) ~= "boolean" then

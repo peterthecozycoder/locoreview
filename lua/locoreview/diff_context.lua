@@ -70,7 +70,6 @@ function M.visible(context, hunk, index)
     lines = hunk.lines,
     above = above.last - above.first + 1,
     below = below.last and below.last - below.first + 1,
-    prefix = hunk.new_start - above.last - 1,
   }
   if not context.lines then return visible end
   local lines = {}

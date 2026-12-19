@@ -78,7 +78,7 @@ function M.append(lines, item, width, assignment, compact, saved)
   else
     body(header .. " · " .. item.severity, "LocoReviewLabel")
   end
-  if item.status == "open" or item.status == "blocked" then
+  if item.status == "open" or item.status == "blocked" or item.status == "fixed" then
     body(item.issue, "LocoReviewCard")
     if item.requested_change ~= "" then
       body("Requested change", "LocoReviewLabel")
@@ -96,7 +96,7 @@ function M.append(lines, item, width, assignment, compact, saved)
     for i, line in ipairs(replies.lines(item.replies[count])) do
       body(line, i == 1 and "LocoReviewLabel" or "LocoReviewCard")
     end
-    body("K Thread and actions", "LocoReviewLabel")
+    body("K Thread and actions    P Run changes", "LocoReviewLabel")
     if item.status == "open" then body("K then H to request changes", "LocoReviewMuted") end
   end
   border("╰", "╯")

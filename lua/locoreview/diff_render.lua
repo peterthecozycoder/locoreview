@@ -3,6 +3,15 @@ local diff_context = require("locoreview.diff_context")
 local replies = require("locoreview.replies")
 local M = {}
 
+function M.next_row(rows, current, direction)
+  local start = direction > 0 and 1 or #rows
+  for offset = 0, #rows - 1 do
+    local row = rows[start + direction * offset]
+    if (row - current) * direction > 0 then return row, false end
+  end
+  return rows[start], #rows > 1
+end
+
 function M.unplaced_label(item)
   local reply = replies.latest(item)
   if reply and reply.status == "finished" and (reply.outcome == "addressed" or reply.outcome == "already_fixed") then
@@ -11,9 +20,59 @@ function M.unplaced_label(item)
   return "Needs reattachment"
 end
 
-local labels = { unreviewed = " · ○ Unreviewed", reviewed = " · ✓ Reviewed", changed = " · ↻ Changed" }
-function M.label(status) return labels[status] or "" end
-function M.header(ctx) return ("%s  +%d -%d"):format(ctx.file, ctx.added, ctx.removed) end
+M.labels = { unreviewed = "○ Unreviewed", reviewed = "✓ Reviewed", changed = "↻ Changed" }
+M.colors = { reviewed = "DiagnosticOk", changed = "DiagnosticWarn", unreviewed = "LocoReviewSubtle" }
+local kinds = {
+  added = { "  ◆ New", "DiagnosticOk" },
+  deleted = { "  ✕ Deleted", "DiagnosticError" },
+  renamed = { "  Renamed", "DiagnosticInfo" },
+  binary = { "  Binary", "LocoReviewSubtle" },
+}
+
+-- Use the same chunks for real buffer lines and Neovim's foldtext.
+function M.header(ctx, folded)
+  local parts = {}
+  local function part(text, group) table.insert(parts, { text, group }) end
+  if ctx.status then
+    part(folded and "▸ " or "▾ ", "LocoReviewSubtle")
+    part(M.labels[ctx.status] .. "  ", M.colors[ctx.status])
+  end
+  if ctx.old_file and ctx.old_file ~= ctx.file then part(ctx.old_file .. " → ", "LocoReviewSubtle") end
+  local dir, name = ctx.file:match("^(.*/)(.*)$")
+  if dir then part(dir, "LocoReviewSubtle") end
+  part(name or ctx.file, "LocoReviewFile")
+  if kinds[ctx.kind] then table.insert(parts, kinds[ctx.kind]) end
+  part("  +" .. ctx.added, "LocoReviewAddCount")
+  part(" -" .. ctx.removed, "LocoReviewDeleteCount")
+  if ctx.open > 0 then part("  · " .. ctx.open .. " open", "LocoReviewAction") end
+  if ctx.high > 0 then part("  " .. ctx.high .. " high", "LocoReviewHigh") end
+  return parts
+end
+
+function M.header_text(ctx)
+  return table.concat(vim.tbl_map(function(part) return part[1] end, M.header(ctx)))
+end
+
+local function range(first, last)
+  if not first then return "—" end
+  if first == last then return tostring(first) end
+  return first .. "–" .. last
+end
+
+local function hunk_title(group, index, count)
+  local label = group.first == index and ("Change " .. index) or ("Changes " .. group.first .. "–" .. index)
+  local title = ("  %s of %d    Before %s → After %s"):format(
+    label,
+    count,
+    range(group.old, group.old_end),
+    range(group.new, group.new_end)
+  )
+  if group.remove and group.add and group.remove ~= group.add then
+    title = title .. "    · " .. group.remove .. " → " .. group.add
+  end
+  if group.symbol and group.first == index then title = title .. "    · " .. group.symbol end
+  return title
+end
 
 ---@param files Locoreview.FileDiff[]
 ---@param items Locoreview.Comment[]
@@ -53,14 +112,20 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
   end
   for i, file in ipairs(files) do
     context = { file = file.file, index = i, added = file.stats.added, removed = file.stats.removed }
+    context.old_file, context.kind, context.open, context.high = file.old_file, file.status, 0, 0
     context.status = statuses and statuses[file.file]
     if context.status == "reviewed" then layout.reviewed = layout.reviewed + 1 end
     local old_text, new_text = {}, {}
     layout.file_rows[file.file], layout.file_rows[file.old_file or file.file] = #lines + 1, #lines + 1
     table.insert(layout.files, #lines + 1)
-    append(M.header(context) .. M.label(context.status), "LocoReviewFile")
-    if file.metadata then append("  " .. file.metadata, "Comment") end
+    append("", "LocoReviewFile")
+    if file.metadata then
+      for _, line in ipairs(vim.split(file.metadata, "\n")) do
+        append("  " .. line, "Comment")
+      end
+    end
     if #file.hunks == 0 then append("  " .. file.status .. " (no text hunks)", "Comment") end
+    local group
     local expansion = expansions and expansions[file.file]
     for j, hunk in ipairs(file.hunks) do
       local visible = diff_context.visible(expansion, hunk, j)
@@ -70,17 +135,15 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
         local keys = j == 1 and "[x ↑" or "]x ↓   [x ↑"
         layout.hints[start] = ("  ⋯ %d hidden   %s"):format(above, keys)
       end
-      if j == 1 or above ~= 0 then
-        table.insert(layout.hunks, start)
-        append(hunk.header, "LocoReviewHunk")
-      else
-        -- A joined hunk loses its header but keeps its original jump target.
-        table.insert(layout.hunks, start + visible.prefix)
+      local separate = j == 1 or above ~= 0
+      if separate then
+        group = { row = start, first = j, symbol = hunk.header:match("@@%s+(.+)$", 3) }
+        append("", "LocoReviewHunk")
       end
       -- A hunk header opens the first change. For a deletion, prefer
       -- the next surviving line, then the preceding line at EOF.
-      local source, before, changed
-      for _, line in ipairs(visible.lines) do
+      local source, before, changed, source_row, before_row
+      for k, line in ipairs(visible.lines) do
         if line.type == "marker" then
           append(line.text, "Comment")
         else
@@ -94,21 +157,39 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
             snapshot = old and file.baseline or nil,
             content = old and old_text or new_text,
           })
-          if line.type ~= "context" then changed = true end
-          if not changed then before = layout.rows[#lines] end
-          if changed and not old and not source then source = layout.rows[#lines] end
+          if line.type ~= "context" then
+            changed = true
+            -- Git emits a separate marker for a missing final newline.
+            local following = visible.lines[k + 1]
+            if not following or following.type ~= "marker" then
+              local ending = line.crlf and "CRLF" or "LF"
+              local prior = group[line.type]
+              group[line.type] = prior and prior ~= ending and "mixed" or ending
+            end
+          end
+          if not changed then
+            before, before_row = layout.rows[#lines], #lines
+          end
+          if changed and not old and not source then
+            source, source_row = layout.rows[#lines], #lines
+          end
           numbers[#lines] = { line.old_line or "", line.new_line or "" }
           digits = math.max(digits, #tostring(line.old_line or ""), #tostring(line.new_line or ""))
           if line.old_line then
+            group.old, group.old_end = group.old or line.old_line, line.old_line
             old_text[line.old_line] = line.text:sub(2)
             if not file.baseline then index(file.old_file, "old", line.old_line) end
           end
           if line.new_line then
+            group.new, group.new_end = group.new or line.new_line, line.new_line
             new_text[line.new_line] = line.text:sub(2)
             index(file.file, "new", line.new_line)
           end
         end
       end
+      lines[group.row] = hunk_title(group, j, #file.hunks)
+      -- Joined hunks have no header. Jump directly to the line "go" would open.
+      table.insert(layout.hunks, separate and start or source_row or before_row or start)
       local section = { index = j, start = start, ordinal = #layout.hunks, source = source or before }
       for row = start, #lines do
         layout.hunk_at[row] = section
@@ -175,7 +256,9 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       if incremental and first and statuses[file] == "reviewed" then placement = "Filtered from this diff" end
       context = { file = file, placement = placement }
       local line = first or item.line
-      append(string.format("%s · %s · %s:%d · %s", placement, item.id, file, line, excerpt), "Comment", {
+      local label = item.status == "fixed" and ("  " .. file .. ":" .. line)
+        or string.format("%s · %s · %s:%d · %s", placement, item.id, file, line, excerpt)
+      append(label, "Comment", {
         file = file,
         side = side,
         line = line,
@@ -204,9 +287,17 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       layout.open_count = layout.open_count + 1
       local level = entry.item.severity or "medium"
       layout.priorities[level] = layout.priorities[level] + 1
+      local ctx = layout.contexts[layout.file_rows[entry.file]]
+      if ctx then
+        ctx.open = ctx.open + 1
+        if level == "high" then ctx.high = ctx.high + 1 end
+      end
       if not seen[entry.row] then table.insert(layout.open_rows, entry.row) end
       seen[entry.row] = true
     end
+  end
+  for _, row in ipairs(layout.files) do
+    lines[row] = M.header_text(layout.contexts[row])
   end
   table.sort(layout.open_rows)
   return {

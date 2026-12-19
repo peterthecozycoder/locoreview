@@ -2,6 +2,8 @@ local M = {}
 
 local function termcodes(key) return vim.api.nvim_replace_termcodes(key, true, false, true) end
 
+function M.keys(sequence) vim.api.nvim_feedkeys(termcodes(sequence), "mx", false) end
+
 function M.press(key, buf)
   local expected = termcodes(key)
   for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(buf or 0, "n")) do

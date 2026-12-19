@@ -1,6 +1,11 @@
 local M = {}
 local panel = require("locoreview.panel")
 local width = vim.fn.strdisplaywidth
+local whitespace = {
+  trailing = { "Trim", "Trailing hidden" },
+  [false] = { "Exact", "Show all spaces" },
+  [true] = { "Ignore", "Whitespace hidden" },
+}
 
 local function paint(group, text) return "%#LocoReview" .. group .. "#" .. text:gsub("%%", "%%%%") end
 
@@ -79,6 +84,12 @@ function M.render(state, row, columns)
   badge(layout.open_count, "open", "BarMode", "files")
   badge(layout.priorities.high, "high", "High", "files")
 
+  local filter, short, long = ""
+  if state.filter ~= nil then
+    short, long = unpack(whitespace[state.filter])
+    if reserve("W " .. short, 2) then filter = shortcut("whitespace", "W", " " .. short) .. gap end
+  end
+
   local detail = ""
   if ctx.placement then
     local hint = "go Open source"
@@ -95,8 +106,9 @@ function M.render(state, row, columns)
 
   local assign = ""
   if reserve("H Assign", 2) then assign = shortcut("handoff", "H", " Assign") .. gap end
-  if active == 0 and reserve("A Runs", 2) then runs = shortcut("runs", "A", " Runs") .. gap end
   if help ~= "" and reserve(" Commands") then help = gap .. shortcut("help", "?", " Commands") end
+  if active == 0 and reserve("A Runs", 2) then runs = shortcut("runs", "A", " Runs") .. gap end
+  if filter ~= "" and reserve(long, -#short) then filter = shortcut("whitespace", "W", " " .. long) .. gap end
   if progress ~= "" then
     local meter = ""
     if total > 0 and reserve(" ━━━━━━") then
@@ -126,6 +138,7 @@ function M.render(state, row, columns)
     .. "%="
     .. notice
     .. counts
+    .. filter
     .. assign
     .. runs
     .. progress

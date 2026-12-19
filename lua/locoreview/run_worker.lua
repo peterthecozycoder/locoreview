@@ -16,7 +16,9 @@ local fixes = require("locoreview.fixes")
 local ctx = { dir = vim.fs.dirname(vim.fs.dirname(dir)) }
 ctx.registry = ctx.dir .. "/active-runs.json"
 local initial = runs.registry(ctx)
-local captured, before = pcall(fixes.before, runs.record(dir))
+local starting = runs.record(dir)
+local captured, before = pcall(fixes.before, starting)
+local recording, finish_patch = pcall(require("locoreview.run_patch").begin, starting)
 local input = uv.new_pipe(false)
 local child, agent_pid, exit_code, signal
 local windows = vim.fn.has("win32") == 1
@@ -101,6 +103,17 @@ repeat
 until exit_code ~= nil and at_end
 if writer then writer:close() end
 run.exit_code, run.signal = exit_code, signal
+-- Publish the patch before the terminal run record. A missing snapshot
+-- must never prevent the agent's report or the active registry cleanup.
+local saved, patch = recording, finish_patch
+if recording then
+  saved, patch = pcall(finish_patch, dir)
+end
+if saved then
+  run.patch = patch
+else
+  run.patch_error = "Changes unavailable · " .. tostring(patch):match("^[^\r\n]*")
+end
 local success = exit_code == 0 and signal == 0
 local detail = signal ~= 0 and ("Signal " .. signal) or ("Exit " .. exit_code)
 -- Provider tool output and assistant text share the readable transcript.
@@ -109,7 +122,8 @@ local answer = state.last_message or ""
 if not state.protocol then answer = transcript.read(dir .. "/output.log", nil, 256 * 1024) end
 -- A concurrent run may have edited the same hunk. Keep explicit reports only.
 local final = runs.registry(ctx)
-if captured and (not initial or #initial.runs > 0 or not final or final.last_id ~= run.id) then
+run.overlap = not initial or #initial.runs > 0 or not final or final.last_id ~= run.id
+if captured and run.overlap then
   for _, snapshot in pairs(before) do
     snapshot.concurrent = true
   end

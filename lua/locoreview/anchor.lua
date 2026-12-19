@@ -156,6 +156,7 @@ function M.resolver(base, use_buffers)
         or rename_pairs({
           "git",
           "log",
+          "--no-relative",
           "--first-parent",
           "--reverse",
           "--format=",
@@ -174,6 +175,7 @@ function M.resolver(base, use_buffers)
           or rename_pairs({
             "git",
             "diff",
+            "--no-relative",
             "--name-status",
             "-z",
             "--diff-filter=R",

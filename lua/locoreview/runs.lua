@@ -58,6 +58,9 @@ function M.directory(ctx, id) return ctx.dir .. "/runs/" .. id end
 ---@field can_stop? boolean
 ---@field exit_code? integer
 ---@field detail? string
+---@field patch? {count: integer, added: integer, removed: integer, digest: string}
+---@field patch_error? string
+---@field overlap? boolean
 ---@field comments {id: string, file: string, thread: string}[]
 ---@field results? table<string, table> Indexed by comment ID.
 

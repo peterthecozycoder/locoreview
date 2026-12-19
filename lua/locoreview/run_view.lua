@@ -114,12 +114,13 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone, close_brow
     elseif report_rows then
       add("Enter Jump to comment")
     end
+    if run and run.patch then add("P Changes") end
     if can_stop(run) then add("s Stop") end
     if can_retry(run) then add("gR Retry") end
     if detail and not runs.is_active(detail) then add(report_rows and "t Transcript" or "t Report") end
     if detail then add(raw and "r Formatted" or "r Raw") end
     if detail and not report_rows then add("H Handoff") end
-    add("D Diff")
+    add("D Checkout")
     add("R Refresh")
     return style.footer(parts)
   end
@@ -247,7 +248,7 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone, close_brow
   local function show_report()
     local dir = runs.directory(ctx, detail.id)
     reset_detail()
-    local lines = { render.summary(detail), "" }
+    local lines = render.report_header(detail)
     raw = false
     local results = detail.results or {}
     if not next(results) then
@@ -364,6 +365,7 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone, close_brow
     if all or can_stop(run) then add("s") end
     if all or can_retry(run) then add("gR") end
     add("R")
+    add("P")
     add("D")
     add("S")
     add("q", "q / Esc", detail and not selected_id and "Return to run list" or "Return to caller")
@@ -458,6 +460,11 @@ function M.open(owner, ctx, selected_id, transcript_open, standalone, close_brow
     leave_for_diff()
     require("locoreview.pr_view").working_tree(incremental, hints)
   end
+  map("P", function()
+    local run = selected_run()
+    local comment = report_rows and report_rows[api.nvim_win_get_cursor(win)[1]]
+    require("locoreview.saved_diff").run(ctx, run, comment)
+  end, "View saved changes during this run")
   map("D", function() checkout(false) end, "Full working tree diff")
   map("S", function() checkout(true) end, "Working tree since last review")
   local function reconcile()

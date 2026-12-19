@@ -29,6 +29,7 @@ local function help(labels, more, item, all)
     table.insert(rows, { reply and "Reply" or "Reply · requires an agent reply" })
     if more or item.status == "open" then add("H") end
     add("A")
+    add("P")
     add("T")
     add("D")
     if more or #(reply.locations or {}) > 1 then add("gl") end
@@ -271,8 +272,9 @@ function M.open(path, location)
       return result
     end
   end
-  on_reply("A", function(item) pr.linked_run(ctx, item, false, close) end, "Open linked run")
-  on_reply("T", function(item) pr.linked_run(ctx, item, true, close) end, "Open linked transcript")
+  on_reply("A", function(item) pr.linked_run(ctx, item, "report", close) end, "Open linked run")
+  on_reply("P", function(item) pr.linked_run(ctx, item, "changes") end, "View saved run changes")
+  on_reply("T", function(item) pr.linked_run(ctx, item, "transcript", close) end, "Open linked transcript")
   on_reply("H", function(item)
     if item.status ~= "open" then return ui.notify("Reopen the comment before requesting changes") end
     if unchanged(item) then pr.request_changes(ctx, item) end

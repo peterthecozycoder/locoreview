@@ -67,13 +67,13 @@ function M.report(id, summary)
     .. "\n```"
 end
 
-function M.emit(output, code)
+function M.emit(output, code, script)
   return {
     name = "Demo",
     command = {
       "sh",
       "-c",
-      [[cat >/dev/null; printf '%s' "$1"; exit "$2"]],
+      "cat >/dev/null; " .. (script or ":") .. [[; printf '%s' "$1"; exit "$2"]],
       "demo",
       output,
       tostring(code or 0),

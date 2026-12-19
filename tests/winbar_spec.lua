@@ -39,6 +39,13 @@ describe("review winbar", function()
     end
   end)
 
+  it("indicates the active whitespace mode and links its switch", function()
+    for mode, label in pairs({ trailing = "Trailing hidden", [true] = "Whitespace hidden", [false] = "Show all spaces" }) do
+      state.filter = mode
+      assert.matches("W " .. label, render(160).str, 1, true)
+      assert.matches("show_whitespace", winbar.render(state, 1, 160))
+    end
+  end)
   it("keeps filenames and progress intact when a split shrinks", function()
     state.layout.contexts[1].file = "lua/検索/long/path/to/100%f.lua"
     state.base = "release/100%f"

@@ -2,7 +2,6 @@ local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace("locoreview.commands")
 local names = {
-  ["<C-l>"] = "Ctrl-L",
   ["<C-p>"] = "Ctrl-P",
   ["<Tab>"] = "Tab",
   ["<S-Tab>"] = "Shift-Tab",

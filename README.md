@@ -40,6 +40,11 @@ files. To include a new file, stage it first and use `:ReviewPR`.
 hunk, move onto a code line, then press `c`. Type a comment and press **Ctrl-S**.
 Press `K` to read the thread or `M` to mark the file reviewed and move on.
 
+Read the line numbers as **Before → After**. Green `+` and red `−` rows show
+additions and removals. Stronger highlights show what changed inside a line.
+Trailing whitespace changes are hidden by default. Press `W` to show every
+change, again to ignore all whitespace, and once more to return to the default.
+
 ### Find a file
 
 Press `F` or click the review progress, open count or high-priority count in the
@@ -72,7 +77,7 @@ want to suggest a change.
 | In the editor | Action |
 | --- | --- |
 | **Tab** / **Shift-Tab** | Switch between **Issue** and **Requested change** |
-| **Ctrl-L** | Cycle through Question, Suggestion, Bug, Nit and back to an unlabeled Comment |
+| `/` | Pick an intent in either field. Try `/bu` then **Enter** for Bug, or `/comment` to clear the label |
 | **@** | Filter [comment templates](doc/guide.md#comment-templates) as you type. Try `@test`, then **↑** or **↓** and **Enter** |
 | **Ctrl-P** | Append a [comment template](doc/guide.md#comment-templates) to your draft |
 | **Ctrl-G** | Cycle priority independently of intent |
@@ -87,7 +92,8 @@ Press `?` again to close help and `i` to resume typing.
 Press `m` to toggle a file’s review mark or `M` to mark it and advance.
 Use `[u` and `]u` to skip reviewed files. **Marking a file leaves its comments
 open.** In the full diff, reviewed files fold by default and expand again if
-a refresh detects changes.
+a refresh detects changes. Look for a green **✓ Reviewed** or **↻ Changed**
+beside the filename. Open and high-priority counts stay visible when folded.
 
 Marks persist across commits on the same branch. Run `:ReviewReset` in the
 diff to clear marks and snapshots for the current comparison after confirmation.
@@ -129,6 +135,7 @@ Press `a` to switch filters or **Enter** to open the selected comment in source.
 
 - In the diff, `[o` and `]o` visit open comments, including multiple comments on one line. In the browser they visit all visible comments.
 - In either view, `e` edits, `f` resolves or reopens, and `d` deletes after confirmation.
+- Resolved cards shrink to a green check and count. Move onto the marked line to read the thread. Move away to hide it.
 - If a comment needs reattachment, move to the replacement line in the diff and press `r`.
 
 [See all thread actions and browser shortcuts](doc/guide.md#in-the-comment-browser)
@@ -163,11 +170,18 @@ These presets trade approval prompts for speed: an agent may change files in the
 ## Monitor agent runs
 
 Press `A` in the diff or run `:ReviewAgents` from another buffer in the checkout.
-Press **Enter** on a run for live output or its report. From a thread with a
-reply, `A` opens the linked run and `T` opens its transcript.
+Press **Enter** on a run for live output or its report. In the comment browser
+(`K`), select a thread with a reply and press `A` for the linked run or `T` for
+its transcript.
+
+**Press `P` on a run or reply** to inspect the [changes saved for that run](doc/guide.md#monitor-a-run).
+The patch compares the checkout at launch and finish. It can include concurrent
+edits. Known overlaps are flagged. Runs from before this feature have no patch.
+
+![The saved patch from one agent run adding a fallback for missing options](doc/screenshots/patch.png)
 
 - In live output, move up to pause scrolling and press `G` to catch up. Press `H` to expand or collapse the original handoff.
-- In a report, press **Enter** on an entry to jump to its comment. Use `c` to choose a comment from the run.
+- In a report, press **Enter** on an entry to jump to its comment or see the saved patch if a newer attempt has replaced it. Use `c` to choose a comment from the run.
 - Press `R` to refresh, `s` to stop a supported run after confirmation, or `gR` to prepare a retry for a failed, stopped or interrupted run. Closing Neovim leaves agents running.
 
 <details>
@@ -177,7 +191,7 @@ reply, `A` opens the linked run and `T` opens its transcript.
 
 ![Live output showing a command, patch and test run](doc/screenshots/live.png)
 
-![Completed report showing an addressed comment and a request for clarification](doc/screenshots/report.png)
+![Completed report showing an addressed comment and the changes saved for that run](doc/screenshots/report.png)
 
 After a run ends, press `t` to switch between the report and transcript or
 `r` to inspect raw output. [All run shortcuts](doc/guide.md#monitor-a-run)
@@ -204,11 +218,13 @@ line, the replacement and the check the agent reported.
 
 By default, `review.md` lives at the repository root. It can contain code
 excerpts, comments, handoff instructions and replies. Inspect it before
-deciding whether to commit or ignore it. File snapshots, run logs and cursor
+deciding whether to commit or ignore it. File snapshots, run patches, logs and cursor
 positions stay under `stdpath("state")/locoreview/`.
 
 Set `collapse_reviewed = false` to keep reviewed files expanded or
-`ignore_whitespace = true` to hide whitespace-only changes in both diff views.
+choose a whitespace default with `ignore_whitespace`. Use `"trailing"` (default),
+`false` for exact changes or `true` for Git’s `-w`. The last option can hide
+meaningful changes to indentation and spaces in strings.
 
 [Configuration](doc/guide.md#configure-locoreview) · [Custom templates](doc/guide.md#comment-templates) · [Custom agents](doc/guide.md#custom-agents) · [Troubleshooting](doc/guide.md#troubleshooting)
 

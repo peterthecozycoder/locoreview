@@ -2,7 +2,7 @@ local M = {}
 local api = vim.api
 local panel = require("locoreview.panel")
 
-local function draw(win, start, matches, index)
+local function draw(win, start, matches, index, source)
   local width = math.min(32, vim.o.columns - 2)
   local row = vim.fn.screenpos(0, vim.fn.line("."), vim.fn.col(".")).row
   local below = vim.o.lines - vim.o.cmdheight - row
@@ -21,14 +21,14 @@ local function draw(win, start, matches, index)
     focusable = false,
     zindex = 53,
     border = "rounded",
-    title = (" Templates · %d/%d "):format(index, #matches),
-    footer = width >= 30 and panel.footer({ "↑↓", "Enter Insert", "Esc Hide" }) or nil,
+    title = (" %s · %d/%d "):format(source.title, index, #matches),
+    footer = width >= 30 and panel.footer({ "↑↓", "Enter Select", "Esc Hide" }) or nil,
   }
   local first = math.max(1, math.min(index - math.floor(height / 2), #matches - height + 1))
   local lines = {}
   for i = first, first + height - 1 do
     local prefix = i == index and " › " or "   "
-    table.insert(lines, prefix .. panel.clip(matches[i].template.name, width - 4))
+    table.insert(lines, prefix .. panel.clip(matches[i].item.name, width - 4))
   end
   if not win then
     local buf = api.nvim_create_buf(false, true)
@@ -52,8 +52,8 @@ local function draw(win, start, matches, index)
   return win
 end
 
-function M.attach(input, templates, group, accept)
-  local start, win, previous, query, matches, index, tick
+function M.attach(input, sources, group)
+  local source, start, win, previous, query, matches, index, tick
 
   local function hide()
     if previous then
@@ -76,7 +76,10 @@ function M.attach(input, templates, group, accept)
   local function filter()
     local row, col = unpack(api.nvim_win_get_cursor(input.win))
     local token = api.nvim_get_current_line():sub(start[2] + 1, col)
-    if row ~= start[1] or not token:match("^@[^%s@]*$") then return dismiss() end
+    local trigger = token:sub(1, 1)
+    if row ~= start[1] or sources[trigger] ~= source or token:find("%s") or token:find(trigger, 2, true) then
+      return dismiss()
+    end
     if token ~= query then
       -- Moving back through a literal mention shouldn't reopen the menu.
       local changed = api.nvim_buf_get_changedtick(input.buf)
@@ -84,9 +87,9 @@ function M.attach(input, templates, group, accept)
       tick = changed
       query, matches, index = token, {}, 1
       local needle = vim.fn.tolower(token:sub(2))
-      for _, t in ipairs(templates) do
+      for _, t in ipairs(source.items) do
         local from, to = vim.fn.tolower(t.name):find(needle, 1, true)
-        if from then table.insert(matches, { template = t, from = from, to = to }) end
+        if from then table.insert(matches, { item = t, from = from, to = to }) end
       end
     end
     if #matches == 0 then return hide() end
@@ -95,13 +98,13 @@ function M.attach(input, templates, group, accept)
 
   local function move(delta)
     index = (index - 1 + delta) % #matches + 1
-    win = draw(win, start, matches, index)
+    win = draw(win, start, matches, index, source)
   end
 
   local function choose()
     local col = start[2]
     dismiss()
-    accept(matches[index].template, col)
+    source.accept(matches[index].item, input, col)
   end
 
   -- Borrow navigation keys only for the active query.
@@ -129,10 +132,11 @@ function M.attach(input, templates, group, accept)
     api.nvim_create_autocmd(events, { group = group, buffer = input.buf, callback = callback })
   end
   listen("InsertCharPre", function()
-    if vim.v.char ~= "@" then return end
+    local candidate = sources[vim.v.char]
+    if not candidate then return end
     local cursor = api.nvim_win_get_cursor(input.win)
     if cursor[2] == 0 or api.nvim_get_current_line():sub(cursor[2], cursor[2]):match("%s") then
-      start = cursor
+      source, start, query, tick = candidate, cursor, nil, nil
       activate()
     end
   end)

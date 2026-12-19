@@ -27,8 +27,7 @@ describe("fix locations", function()
       summary = "Reworked",
       locations = locations,
     }
-    local cmd = fixture.emit("```json\n" .. vim.json.encode({ results = { result } }) .. "\n```")
-    cmd.command[3] = cmd.command[3]:gsub("cat >/dev/null;", function() return "cat >/dev/null; " .. script .. ";" end)
+    local cmd = fixture.emit("```json\n" .. vim.json.encode({ results = { result } }) .. "\n```", 0, script)
     assert(runs.launch(ctx, cmd, { "RV-0001" }))
     fixture.wait_until(function() return #runs.registry(ctx).runs == 0 end)
   end
@@ -51,6 +50,7 @@ describe("fix locations", function()
     press("gA")
     assert.matches("-two", fixture.lines(), 1, true)
     assert.matches("+fixed", fixture.lines(), 1, true)
+    assert.matches("Before 1 → After 2", fixture.lines(), 1, true)
     vim.cmd("tabclose")
     vim.ui.select = function(list, _, cb) cb(list[2]) end
     press("gl")
@@ -111,7 +111,7 @@ describe("fix locations", function()
       },
     })
     assert.are.same(
-      { "--- Original · old.txt:4-5", "+++ Demo #2 · new.txt:7-8", "Identical excerpts" },
+      { "Before  Original · old.txt:4-5", "After   Demo #2 · new.txt:7-8", "Identical excerpts" },
       api.nvim_buf_get_lines(0, 0, -1, false)
     )
     press("q")
