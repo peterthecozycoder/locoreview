@@ -103,6 +103,10 @@ repeat
 until exit_code ~= nil and at_end
 if writer then writer:close() end
 run.exit_code, run.signal = exit_code, signal
+if run.provider then
+  run.session_id = state.session_id or run.session_id
+  run.model = state.model
+end
 -- Publish the patch before the terminal run record. A missing snapshot
 -- must never prevent the agent's report or the active registry cleanup.
 local saved, patch = recording, finish_patch

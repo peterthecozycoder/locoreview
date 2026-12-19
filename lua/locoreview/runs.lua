@@ -3,6 +3,7 @@ local replies = require("locoreview.replies")
 local uv = vim.uv
 local fs = require("locoreview.fs")
 local store = require("locoreview.store")
+local agents = require("locoreview.agents")
 local worker = vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/run_worker.lua"
 worker = vim.fn.fnamemodify(worker, ":p")
 
@@ -47,6 +48,11 @@ function M.directory(ctx, id) return ctx.dir .. "/runs/" .. id end
 ---@field id integer
 ---@field uid? string
 ---@field agent string
+---@field provider? string
+---@field configured_model? string
+---@field model? string Model reported by the CLI.
+---@field session_id? string
+---@field resumed_from? integer
 ---@field review_file string
 ---@field root string
 ---@field instructions? string
@@ -69,6 +75,17 @@ function M.record(dir) return read_json(dir .. "/run.json") end
 
 ---@param run Locoreview.Run?
 function M.is_active(run) return run and (run.status == "running" or run.status == "stopping") end
+
+-- Only this editor's latest launch can become its next conversation. The
+-- detached worker publishes the session ID in that run's final record.
+local latest = {}
+function M.session(ctx, agent)
+  local ref = latest[ctx.root] and latest[ctx.root][agent.name]
+  if not ref or ref.provider ~= agents.preset(agent) then return end
+  local run = M.record(M.directory(ctx, ref.id))
+  if not run or run.uid ~= ref.uid then return end
+  if M.is_active(run) or (run.status == "finished" and run.session_id) then return run end
+end
 
 local function remove_run(registry, id)
   for index, run in ipairs(registry.runs) do
@@ -218,6 +235,8 @@ function M.handoff(ids, path, ctx, active, run, options)
     .. "Act as a staff engineer reviewing a pull request. Decide from the code and the reviewer's intent "
     .. "whether each comment calls for an explanation, a change, or both. "
     .. "Don't assume a question requires an edit. Make warranted changes and run the relevant checks. "
+    .. "Address only the IDs in this handoff. Preserve unrelated edits and earlier decisions. "
+    .. "If a request conflicts with an earlier decision, explain the conflict before reversing it. "
     .. "Report the outcome by ID, including anything already fixed or needing my input. "
     .. "Leave the review statuses as they are."
   for _, id in ipairs(ids) do
@@ -329,6 +348,14 @@ function M.launch(ctx, agent, ids, confirmed, options)
   end
   return fs.with_lock(ctx.registry, function()
     local registry = recover(ctx, assert(M.registry(ctx)))
+    local provider = not (options and options.custom) and agents.preset(agent) or nil
+    local previous = provider and not (options and options.new_session) and M.session(ctx, agent) or nil
+    if M.is_active(previous) then
+      return nil, ("%s #%d is still running. Wait or press n for a new session."):format(agent.name, previous.id)
+    end
+    if options and options.session_uid ~= nil and options.session_uid ~= (previous and previous.uid or false) then
+      return nil, "Agent session changed. Check the handoff and press Ctrl-R again."
+    end
     local overlap = conflicts(registry.runs, ctx.review_file, selected, confirmed)
     if overlap then return nil, overlap end
     return fs.with_lock(ctx.review_file, function()
@@ -369,11 +396,16 @@ function M.launch(ctx, agent, ids, confirmed, options)
       end
       local dir = M.directory(ctx, id)
       vim.fn.mkdir(dir, "p", 448)
+      local command, model = agents.command(agent, provider, previous and previous.session_id)
       ---@type Locoreview.Run
       local run = {
         id = id,
         uid = uid,
         agent = agent.name,
+        provider = provider,
+        session_id = previous and previous.session_id,
+        resumed_from = previous and previous.id,
+        configured_model = model or (provider and agents.defaults(provider, ctx.root)),
         review_file = ctx.review_file,
         root = ctx.root,
         instructions = options and options.instructions,
@@ -388,7 +420,7 @@ function M.launch(ctx, agent, ids, confirmed, options)
           fs.write(dir .. "/prompt.md", M.handoff(ids, ctx.review_file, ctx, registry.runs, run, options)),
           "Could not save handoff"
         )
-        run.worker_pid, run.agent_pid, run.can_stop = start_worker(ctx, dir, agent.command)
+        run.worker_pid, run.agent_pid, run.can_stop = start_worker(ctx, dir, command)
         run.status = "running"
         assert(store.save(ctx.review_file, items))
         assigned = true
@@ -405,6 +437,10 @@ function M.launch(ctx, agent, ids, confirmed, options)
         registry.last_id = id
         save_json(ctx.registry, registry)
         return nil, run.detail
+      end
+      if provider then
+        latest[ctx.root] = latest[ctx.root] or {}
+        latest[ctx.root][agent.name] = { id = id, uid = uid, provider = provider }
       end
       return run
     end)

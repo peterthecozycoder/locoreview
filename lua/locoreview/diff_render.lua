@@ -70,7 +70,6 @@ local function hunk_title(group, index, count)
   if group.remove and group.add and group.remove ~= group.add then
     title = title .. "    · " .. group.remove .. " → " .. group.add
   end
-  if group.symbol and group.first == index then title = title .. "    · " .. group.symbol end
   return title
 end
 
@@ -137,7 +136,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       end
       local separate = j == 1 or above ~= 0
       if separate then
-        group = { row = start, first = j, symbol = hunk.header:match("@@%s+(.+)$", 3) }
+        group = { row = start, first = j }
         append("", "LocoReviewHunk")
       end
       -- A hunk header opens the first change. For a deletion, prefer

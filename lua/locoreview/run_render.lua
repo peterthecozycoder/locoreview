@@ -155,6 +155,15 @@ function M.report_header(run)
   elseif run.patch_error then
     table.insert(lines, " " .. run.patch_error)
   end
+  local model = run.model or run.configured_model
+  if model or run.resumed_from then
+    local label = model and ((run.model and "Model  " or "Configured model  ") .. model) or ""
+    if run.resumed_from then
+      label = label .. (model and " · " or "") .. "Continued from #" .. run.resumed_from
+    end
+    table.insert(lines, " " .. label)
+    table.insert(lines, "")
+  end
   return lines
 end
 

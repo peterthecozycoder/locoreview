@@ -49,10 +49,10 @@ describe("diff layout", function()
     assert.are.same({ 4 }, layout.open_rows)
   end)
 
-  it("names the section, shows actual ranges and handles zero and single line sides", function()
+  it("shows the visible ranges without Git's suggested context text", function()
     local files = require("locoreview.git_diff").parse_lines({
       "diff --git a/one b/one",
-      "@@ -20,2 +20,3 @@ function search()",
+      "@@ -20,2 +20,3 @@ Press a to switch filters.",
       " a",
       "-old",
       "+b",
@@ -68,7 +68,7 @@ describe("diff layout", function()
     })
     local result = render.build(files, {})
     local rows = result.layout.hunks
-    assert.matches("Before 20–21 → After 20–22.*function search%(%)", result.lines[rows[1]])
+    assert.are.equal("  Change 1 of 1    Before 20–21 → After 20–22", result.lines[rows[1]])
     assert.matches("Before — → After 1", result.lines[rows[2]])
     assert.matches("Before 1 → After —", result.lines[rows[3]])
     assert.matches("New", result.lines[result.layout.files[2]])

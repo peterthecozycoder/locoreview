@@ -4,6 +4,7 @@ local types = require("locoreview.types")
 
 M.defaults = {
   review_file = "review.md",
+  agent_models = {},
   agents = {
     {
       name = "Codex",
@@ -179,6 +180,16 @@ function M.normalize(opts)
 
   if not VALID_PICKER_BACKEND[normalized.picker.backend] then
     return nil, string.format("invalid picker.backend: %s", tostring(normalized.picker.backend))
+  end
+
+  if type(normalized.agent_models) ~= "table" then return nil, "agent_models must be a table" end
+  for provider, model in pairs(normalized.agent_models) do
+    if provider ~= "codex" and provider ~= "claude" and provider ~= "cursor" then
+      return nil, "unknown agent_models key: " .. tostring(provider)
+    end
+    if type(model) ~= "string" or not model:match("^[^%s%-]") or model:find("%c") or model ~= util.trim(model) then
+      return nil, "agent_models." .. provider .. " must be a non-empty, single-line model name"
+    end
   end
 
   if type(normalized.agents) ~= "table" or not vim.islist(normalized.agents) then

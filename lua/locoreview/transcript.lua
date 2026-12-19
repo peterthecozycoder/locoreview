@@ -168,6 +168,14 @@ local function blocks_text(blocks)
   return #pieces > 0 and table.concat(pieces, "\n") or nil
 end
 
+local function session_metadata(state, event)
+  if event.parent_tool_use_id and event.parent_tool_use_id ~= vim.NIL then return end
+  local id = text(event.thread_id) or text(event.session_id)
+  if id and id:match("^[%w][%w_.%-]*$") then state.session_id = state.session_id or id end
+  local model = text(event.model) or text(object(event.message).model)
+  if model and model:find("%S") and not model:find("%c") then state.model = model end
+end
+
 local function render(state, event)
   local lines, kind = {}, event.type
   if type(kind) ~= "string" then return nil end
@@ -194,10 +202,12 @@ local function render(state, event)
   elseif kind == "error" or kind == "turn.failed" then
     append(lines, "Error · " .. (message(event.error) or message(event) or kind))
   elseif kind == "thread.started" or (kind == "system" and event.subtype == "init") then
+    session_metadata(state, event)
     append(lines, "Session started")
   elseif kind == "tool_call" or type(event.tool_call) == "table" then
     cursor_tool(lines, state, event)
   elseif kind == "assistant" or kind == "user" then
+    if kind == "assistant" then session_metadata(state, event) end
     local blocks = object(event.message).content
     for _, block in ipairs(object(blocks)) do
       if block.type == "text" and kind == "assistant" then
@@ -218,6 +228,7 @@ local function render(state, event)
       if event.error then append(lines, message(event.error)) end
     end
   elseif kind == "result" then
+    session_metadata(state, event)
     if event.result ~= state.last_message then append(lines, event.result) end
     state.last_message = text(event.result) or state.last_message
     for _, err in ipairs(object(event.errors)) do
