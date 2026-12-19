@@ -50,6 +50,9 @@ function M.open(item, on_submit)
   local frame
   local function close()
     if not frame then return end
+    for _, input in ipairs({ issue, change }) do
+      if input.dismiss then input.dismiss() end
+    end
     api.nvim_del_augroup_by_id(group)
     vim.cmd("stopinsert")
     if api.nvim_win_is_valid(owner) then api.nvim_set_current_win(owner) end
@@ -91,7 +94,7 @@ function M.open(item, on_submit)
     local title = item.id and "Edit " .. item.id or "New comment"
     local hints = { "Ctrl-S Save" }
     if width >= 58 then table.insert(hints, "Tab Switch") end
-    if #templates > 0 and width >= 74 then table.insert(hints, "Ctrl-P Template") end
+    if #templates > 0 and width >= 68 then table.insert(hints, "@ Template") end
     if width >= 44 then table.insert(hints, "Ctrl-C Cancel") end
     table.insert(hints, "Esc ? Help")
     local cfg = {
@@ -195,6 +198,20 @@ function M.open(item, on_submit)
     end
     if on_submit(fields) then close() end
   end
+  local function apply_template(t, active, start)
+    local function fill(input, text)
+      if input ~= active then return append(input, text) end
+      local row, col = unpack(api.nvim_win_get_cursor(input.win))
+      local lines = vim.split(text or "", "\n", { plain = true })
+      api.nvim_buf_set_text(input.buf, row - 1, start, row - 1, col, lines)
+      local last = (#lines == 1 and start or 0) + #lines[#lines]
+      api.nvim_win_set_cursor(input.win, { row + #lines - 1, last })
+    end
+    fill(issue, t.issue)
+    fill(change, t.requested_change)
+    if intent == "" and t.intent then intent = t.intent end
+    layout()
+  end
   local function template()
     local current = api.nvim_get_current_win()
     local insert = vim.fn.mode() == "i"
@@ -203,12 +220,7 @@ function M.open(item, on_submit)
       format_item = function(t) return t.name .. "  ·  " .. t.issue:match("^[^\n]*") end,
     }, function(t)
       if not frame or not api.nvim_win_is_valid(current) then return end
-      if t then
-        append(issue, t.issue)
-        append(change, t.requested_change)
-        if intent == "" and t.intent then intent = t.intent end
-        layout()
-      end
+      if t then apply_template(t) end
       api.nvim_set_current_win(current)
       if insert then vim.cmd("startinsert") end
     end)
@@ -249,6 +261,15 @@ function M.open(item, on_submit)
     end
     map("<C-c>", close, "Discard draft", both)
     table.insert(rows, { "Insert mode" })
+    if #templates > 0 then
+      table.insert(rows, { "@", "Find template" })
+      input.dismiss = require("locoreview.template_menu").attach(
+        input,
+        templates,
+        group,
+        function(t, start) apply_template(t, input, start) end
+      )
+    end
     table.insert(rows, { "Esc", "Normal mode" })
     table.insert(rows, { "? / q", "Type ? or q" })
     table.insert(rows, { "Normal mode" })

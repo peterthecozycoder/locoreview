@@ -73,6 +73,7 @@ want to suggest a change.
 | --- | --- |
 | **Tab** / **Shift-Tab** | Switch between **Issue** and **Requested change** |
 | **Ctrl-L** | Cycle through Question, Suggestion, Bug, Nit and back to an unlabeled Comment |
+| **@** | Filter [comment templates](doc/guide.md#comment-templates) as you type. Try `@test`, then **↑** or **↓** and **Enter** |
 | **Ctrl-P** | Append a [comment template](doc/guide.md#comment-templates) to your draft |
 | **Ctrl-G** | Cycle priority independently of intent |
 | **Ctrl-T** | Change status when editing an existing comment |

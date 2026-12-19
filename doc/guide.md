@@ -131,6 +131,7 @@ Intent describes the kind of feedback. Priority describes its urgency. For examp
 | **Ctrl-S** | Insert or Normal | Save the comment and close the editor. |
 | **Tab** / **Shift-Tab** | Insert or Normal | Switch between Issue and Requested change. |
 | **Ctrl-L** | Insert or Normal | Cycle through Question, Suggestion, Bug, Nit and back to Comment. |
+| **@** | Insert | Find a [comment template](#comment-templates) by name at the cursor. |
 | **Ctrl-P** | Insert or Normal | Insert a [comment template](#comment-templates). |
 | **Ctrl-G** | Insert or Normal | Cycle priority through Low, Medium and High. |
 | **Ctrl-T** | Insert or Normal, existing comments only | Cycle status through Open, Resolved, Blocked and Won’t fix. |
@@ -299,7 +300,7 @@ With lazy.nvim, put the settings below in `opts`. With another plugin manager, p
 | `review_file` | `"review.md"` | Choose a path relative to the repository root or an absolute path. |
 | `collapse_reviewed` | `true` | Set to `false` to keep reviewed patches expanded. |
 | `ignore_whitespace` | `false` | Hide whitespace-only changes in both diff views. |
-| `comment_templates` | Four [built-in templates](#comment-templates) | Replace the list or use `{}` to disable the template shortcut. |
+| `comment_templates` | 11 [built-in templates](#comment-templates) | Replace the list or use `{}` to disable both template shortcuts. |
 | `default_severity` / `default_author` | `"medium"` / unset | Set the priority and author for new comments. |
 | `keymaps` | `true` | Set to `false` to turn off global shortcuts, or override `add`, `add_range`, `show`, `list` and `pr`. Commands and local view shortcuts still work. |
 | `signs` | `{ enabled = true, priority = 20 }` | Control comment markers in source files. |
@@ -309,7 +310,14 @@ With lazy.nvim, put the settings below in `opts`. With another plugin manager, p
 
 ### Comment templates
 
-Press **Ctrl-P** in the editor to choose **Missing test**, **Unnecessary abstraction**, **Hidden error** or **Scope creep**. A template appends text to the relevant fields, keeps your priority and fills in the intent only when the comment is unlabeled. Edit the draft before saving with **Ctrl-S**.
+In either field, type `@` at the start of a line or after whitespace. Type part of a name to narrow the list. For example, `@test` finds **Missing test** and **Brittle test**. Use **↑** and **↓** (or **Ctrl-P** and **Ctrl-N**) to move. **Enter** replaces the query with the template text and appends the corresponding text to the other field. **Esc** hides the menu and keeps what you typed. **Tab** still switches fields.
+
+With the menu closed, **Ctrl-P** opens the full picker and appends the template to your draft. Both shortcuts keep your priority and fill in the intent only when the comment is unlabeled. Edit the draft before saving with **Ctrl-S**.
+
+| Intent | Built-in templates |
+| --- | --- |
+| Question | Defensive programming, Unnecessary abstraction, Existing solution, Assumed requirement, Hidden error, Brittle test, Breaking change |
+| Suggestion | Overengineering, Scope creep, Missing test, Readability |
 
 To replace the built-ins, add `comment_templates` to your setup options. Each entry needs a unique single-line `name` and an `issue`. Both `requested_change` and `intent` are optional. Valid intents are `question`, `suggestion`, `bug` and `nit`.
 
