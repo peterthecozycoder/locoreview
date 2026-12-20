@@ -21,6 +21,11 @@ function M.focus(win, focused)
     .. ",CursorLine:LocoReviewSelected,Folded:LocoReviewHunk"
 end
 
+function M.preview_width(columns, margin)
+  local target = math.max(100, math.floor(columns * 0.85))
+  return math.max(1, math.min(target, columns - margin))
+end
+
 function M.clip(text, cells)
   if cells <= 0 then return "" end
   if width(text) <= cells then return text end

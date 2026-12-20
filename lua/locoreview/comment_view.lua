@@ -68,6 +68,7 @@ function M.open(ctx, initial)
       nil,
       function(filter, query, row)
         local resolve = anchor.review_resolver(ctx.base, false)
+        local matches, cells = {}, 0
         for _, item in ipairs(items) do
           if filter == 2 or item.status == "open" then
             local line, path, _, target = resolve(item)
@@ -81,24 +82,30 @@ function M.open(ctx, initial)
             local text =
               table.concat({ item.id, location, issue, item.requested_change, item.severity, item.intent or "" }, " ")
             if text:lower():find(query, 1, true) then
-              row(item.thread or item.id, item)
-              local open = item.status == "open"
-              local status = open and item.severity:upper() or ui.statuses[item.status]
-              local color = open and "LocoReview" .. item.severity:gsub("^%l", string.upper)
-                or item.status == "fixed" and "DiagnosticOk"
-                or "LocoReviewSubtle"
-              local cells = math.min(42, math.floor(width * 0.36))
-              part("  ")
-              part(panel.pad(panel.clip(status, 9), 10), color)
-              part(panel.pad(panel.tail(location, cells), cells + 2), "LocoReviewStrong")
-              part(panel.clip(issue, width - cells - 14))
+              cells = math.max(cells, vim.fn.strdisplaywidth(location))
+              table.insert(matches, { item = item, location = location, issue = issue })
             end
           end
+        end
+        cells = math.min(cells, math.floor(width * 0.36))
+        for _, match in ipairs(matches) do
+          local item = match.item
+          row(item.thread or item.id, item)
+          local open = item.status == "open"
+          local status = open and item.severity:upper() or ui.statuses[item.status]
+          local color = open and "LocoReview" .. item.severity:gsub("^%l", string.upper)
+            or item.status == "fixed" and "DiagnosticOk"
+            or "LocoReviewSubtle"
+          part("  ")
+          part(panel.pad(panel.clip(status, 9), 10), color)
+          part(panel.pad(panel.tail(match.location, cells), cells + 2), "LocoReviewStrong")
+          part(panel.clip(match.issue, width - cells - 14))
         end
       end
   end
   local win, render = require("locoreview.list").open(api.nvim_get_current_win(), {
     name = "comments",
+    wide = true,
     filters = { "Open", "All" },
     initial = initial,
     filter = (progress.read(ctx, "filter") or {}).all and 2 or 1,

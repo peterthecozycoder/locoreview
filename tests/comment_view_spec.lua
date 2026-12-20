@@ -13,6 +13,19 @@ describe("review lists", function()
   end)
   after_each(fixture.stop)
 
+  it("uses the space after short paths for the comment when the editor grows", function()
+    local issue = string.rep("long comment ", 9) .. "end"
+    assert(store.mutate(ctx.review_file, fixture.ids[1], store.update, { issue = issue }))
+    vim.cmd("ReviewList")
+    local columns = vim.o.columns
+    vim.o.columns = 190
+    api.nvim_exec_autocmds("VimResized", {})
+    local row = api.nvim_get_current_line()
+    vim.o.columns = columns
+    press("q")
+    assert.matches(issue, row, 1, true)
+  end)
+
   it("shows one row per thread, filters, and focuses the selected stacked card in the same comparison", function()
     assert(
       store.mutate(

@@ -21,7 +21,8 @@ function M.open(owner, options)
     local current = selected()
     local key = current and current.key or not win and options.initial
     local previous = win and api.nvim_win_get_cursor(win)[1] or 3
-    local width = math.max(1, math.min(100, vim.o.columns - 6))
+    local width = options.wide and panel.preview_width(vim.o.columns, 6)
+      or math.max(1, math.min(100, vim.o.columns - 6))
     local lines, spans, target = { "" }, {}
     visible = {}
     local function part(text, color)

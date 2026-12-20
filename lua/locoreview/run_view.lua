@@ -102,13 +102,14 @@ function M.open(owner, ctx, standalone)
     if detail and not report_rows then add("H Handoff") end
     return style.footer(parts)
   end
-  local function list_width() return math.max(1, math.min(100, api.nvim_win_get_width(owner) - 4)) end
+  local function list_width() return style.preview_width(api.nvim_win_get_width(owner), 4) end
   local function layout()
     local width = api.nvim_win_get_width(owner)
     local height = api.nvim_win_get_height(owner) - vim.fn.getwininfo(owner)[1].winbar
-    local w, h = list_width(), math.max(1, math.min(26, height - 4))
+    local w, h = list_width(), math.max(1, height - 4)
     local title = "Agent runs"
     if detail then
+      h = math.min(26, h)
       if report_rows then h = math.min(h, api.nvim_win_text_height(win, {}).all) end
       title = ("%s #%d · %s"):format(detail.agent, detail.id, detail.status)
       if detail.detail and detail.detail ~= "Exit 0" then

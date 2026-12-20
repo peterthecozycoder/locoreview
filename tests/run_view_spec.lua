@@ -19,7 +19,7 @@ describe("agent reports and navigation", function()
   after_each(fixture.stop)
 
   it("keeps long previews on one row and restores the selected preview after inspecting its report", function()
-    local summary = string.rep("検索 ", 48)
+    local summary = string.rep("検索 ", 24) .. "end"
     assert(runs.launch(ctx, emit(report(ids[1], summary)), ids))
     wait_until(function() return #runs.registry(ctx).runs == 0 end)
     pr.open_agents(ctx)
@@ -36,6 +36,12 @@ describe("agent reports and navigation", function()
     press("q")
     assert.are.equal(row, api.nvim_get_current_line())
     assert.is_false(vim.wo.wrap)
+    local columns = vim.o.columns
+    vim.o.columns = 190
+    api.nvim_exec_autocmds("VimResized", {})
+    local expanded = api.nvim_get_current_line()
+    vim.o.columns = columns
+    assert.matches(summary, expanded, 1, true)
   end)
 
   it("folds the handoff and tracks unread output until the cursor returns to the end", function()
