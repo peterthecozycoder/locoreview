@@ -319,11 +319,12 @@ end
 
 local function outstanding(direction)
   local layout = state.layout
-  if not state.review or #layout.files == 0 then return ui.notify("No reviewable files") end
+  if not state.review or #state.review.files == 0 then return ui.notify("No reviewable files") end
   local current = layout.contexts[vim.api.nvim_win_get_cursor(state.win)[1]]
   local rows = {}
   for _, row in ipairs(layout.files) do
-    if layout.contexts[row].status ~= "reviewed" then table.insert(rows, row) end
+    local ctx = layout.contexts[row]
+    if ctx.index and ctx.status ~= "reviewed" then table.insert(rows, row) end
   end
   if #rows == 0 then return ui.notify("All files reviewed") end
   local header = current.index and layout.files[current.index]
@@ -379,7 +380,7 @@ local function update_review(file, undo)
   vim.bo[state.buf].modifiable = true
   for _, row in ipairs(layout.files) do
     local ctx = layout.contexts[row]
-    local status = state.review.status[ctx.file]
+    local status = ctx.index and state.review.status[ctx.file]
     if status == "reviewed" then layout.reviewed = layout.reviewed + 1 end
     if status ~= ctx.status then
       ctx.status = status
@@ -398,6 +399,7 @@ local function mark(header)
   local review = state.review
   if not review then return stale() end
   local ctx = state.layout.contexts[header or vim.api.nvim_win_get_cursor(state.win)[1]]
+  if ctx.unchanged then return ui.notify("Unchanged files don't count toward review progress") end
   if not ctx.index then return ui.notify("Place the cursor in a file section") end
   if update_review(review.files[ctx.index], ctx.status == "reviewed") and state.layout.reviewed == #review.full then
     ui.notify("All files reviewed")
@@ -563,17 +565,18 @@ local function diff_help(labels, all)
   return rows
 end
 
-local function build_layout(files)
+local function build_layout()
   local review, incremental = state.review, state.incremental
   local rendered = diff_render.build(
-    files,
+    state.files,
     state.items,
     state.base,
     state.resolve,
     state.read_legacy,
     review and review.status,
     incremental,
-    state.expansions
+    state.expansions,
+    state.unchanged
   )
   state.layout = rendered.layout
   if incremental then
@@ -607,23 +610,24 @@ local function expand(direction)
   local section = state.layout.hunk_at[row]
   if not section then return ui.notify("Place the cursor in a diff hunk") end
   local ctx = state.layout.contexts[row]
-  local expansion = state.expansions[ctx.file]
+  local expansion = state.expansions[ctx.file] or state.unchanged[ctx.file]
   if not expansion then return end
-  local file = state.review.files[ctx.index]
-  local unknown_end = expansion.gaps[#file.hunks].last == nil
+  local tail = expansion.gaps[#expansion.gaps]
+  local unknown_end = tail.last == nil
   if not expansion.lines then
+    local file = state.review.files[ctx.index]
     local lines, err = checkpoints.context_lines(state.review, file)
     if err == checkpoints.stale then return stale() end
     if not lines then return ui.notify(err, vim.log.levels.WARN) end
     expansion.lines = lines
-    expansion.gaps[#file.hunks].last = #lines
+    tail.last = #lines
   end
   local count = vim.v.count == 0 and 10 or vim.v.count
   if not diff_context.expand(expansion, section.index, direction, count) and not unknown_end then return end
   local unfolded = unfolded_files()
   local saved = progress.capture(state)
   local header = row == section.start and not state.layout.rows[row]
-  local rendered = build_layout(state.review.files)
+  local rendered = build_layout()
   local target = progress.restore(state.layout, saved, rendered.lines)
   if header then target = state.layout.hunks[section.ordinal] end
   paint(rendered, target, column, unfolded)
@@ -1024,42 +1028,42 @@ function M.refresh(items, incremental)
   state.review_stamp = review_stamp
   state.ctx = ctx
   state.active, state.frame = {}, 1
-  local prior = not switching and not changed_context and state.expansions or {}
-  state.expansions = diff_context.prepare(review, prior)
+  local reuse_context = not switching and not changed_context
+  state.expansions = diff_context.prepare(review, reuse_context and state.expansions or {})
   -- A history jump reveals one extra card only in the diff.
   items = vim.tbl_filter(
     function(item) return state.include_comment(item) or (item.thread or item.id) == state.revealed end,
     items
   )
-  state.incremental, state.items = incremental, items
+  state.incremental, state.items, state.files = incremental, items, files
   local resolve, positions = anchor.review_resolver(state.base, false), {}
   state.read_legacy = anchor.reader(state.base)
   state.resolve = function(item)
     if not positions[item] then positions[item] = { resolve(item) } end
     return unpack(positions[item], 1, 4)
   end
-  for _, item in ipairs(items) do
-    if item.status == "open" and (item.anchor or item.replies) then
-      local first, file, lines, target = state.resolve(item)
-      local context = state.expansions[file]
-      if context and first and target.line_ref == "new" then
-        diff_context.reveal(context, first, lines)
-        if target.end_line then diff_context.reveal(context, first + target.end_line - target.line, lines) end
-      end
-    end
-  end
-  local rendered = build_layout(files)
-  if not incremental and #files == 0 and whitespace then
+  state.unchanged = diff_context.comments(
+    files,
+    items,
+    state.resolve,
+    state.read_legacy,
+    state.expansions,
+    reuse_context and state.unchanged or {},
+    incremental and review.status
+  )
+  local rendered = build_layout()
+  local empty = #state.layout.files == 0
+  if not incremental and empty and whitespace then
     rendered.lines[1] = "  No visible changes · W Cycle whitespace filter"
   end
-  if incremental and #files == 0 and review.hidden then
+  if incremental and empty and review.hidden then
     rendered.lines[1] = "  No changes since last review · Whitespace hidden · W Cycle filter"
-  elseif incremental and #files == 0 and next(review.records) and not vim.tbl_contains(review.status, "changed") then
+  elseif incremental and empty and next(review.records) and not vim.tbl_contains(review.status, "changed") then
     rendered.lines[1] = "  All files reviewed · S Show full diff"
   end
   if incremental and review.unavailable > 0 then
     local warning = ("%d missing or damaged snapshots outside the full diff"):format(review.unavailable)
-    if #files == 0 then rendered.lines[1] = "  " .. warning .. " · S Show full diff" end
+    if empty then rendered.lines[1] = "  " .. warning .. " · S Show full diff" end
     ui.notify(warning, vim.log.levels.WARN)
   end
   local preference = progress.read(ctx, progress.cursor_key(incremental))

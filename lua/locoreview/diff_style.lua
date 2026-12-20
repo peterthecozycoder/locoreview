@@ -195,7 +195,8 @@ function M.syntax(buf, ns, rendered)
     else
       local old, new, old_rows, new_rows = {}, {}, {}, {}
       local old_path, new_path
-      while rendered.numbers[row] do
+      local start = row
+      while rendered.numbers[row] and (row == start or not rendered.layout.hints[row]) do
         local pair = rendered.numbers[row]
         local path = rendered.layout.rows[row].file
         local text = rendered.lines[row]:sub(2)
@@ -252,7 +253,7 @@ function M.paint(buf, ns, rendered)
   for row, pair in pairs(rendered.numbers) do
     local gutter = pair[1] == "" and "LocoReviewAddGutter" or pair[2] == "" and "LocoReviewDeleteGutter" or "LineNr"
     vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
-      virt_text = { { columns:format(pair[1], pair[2]), gutter } },
+      virt_text = { { columns:format(rendered.layout.contexts[row].unchanged and "" or pair[1], pair[2]), gutter } },
       virt_text_pos = "inline",
     })
   end

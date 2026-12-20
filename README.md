@@ -112,6 +112,10 @@ the full diff, find the file with `F`, and press `m` on its header.
 
 ## Comment from a source file
 
+Open comments on files without a patch appear after the changed files under
+**Unchanged**. Nearby comments share a source excerpt. Use `[x` and `]x` to
+expand it. These files are excluded from review progress.
+
 | Default key | Command | Action |
 | --- | --- | --- |
 | `<leader>ra` | `:ReviewAdd` | Comment on the current line or a Visual selection |

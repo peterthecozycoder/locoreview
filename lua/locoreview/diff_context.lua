@@ -39,6 +39,57 @@ function M.prepare(review, previous)
   return expansions
 end
 
+-- An unchanged file has no Git hunks. Its visible spans are the intervals
+-- between gaps, so expansion uses the same rules as a patch.
+local function comment_gaps(context, previous)
+  local ranges, length = context.ranges, #context.lines
+  local padding = require("locoreview.git_diff").context_size
+  table.sort(ranges, function(a, b) return a.first < b.first end)
+  if previous and vim.deep_equal(previous.ranges, ranges) and #previous.lines == length then return previous.gaps end
+  local gaps, first = {}, 1
+  for i, range in ipairs(ranges) do
+    local last = math.max(0, range.first - padding - 1)
+    if i == 1 then
+      gaps[0] = { first = 1, last = last }
+    elseif first <= last then
+      table.insert(gaps, { first = first, last = last })
+    end
+    first = math.max(first, math.min(length, range.last + padding) + 1)
+  end
+  table.insert(gaps, { first = first, last = length })
+  return gaps
+end
+
+function M.comments(files, items, resolve, read, expansions, previous, filtered)
+  local changed, unchanged = {}, {}
+  for _, file in ipairs(files) do
+    changed[file.file] = true
+    if file.old_file then changed[file.old_file] = true end
+  end
+  local function include(first, file, lines, target)
+    if not first or target.line_ref ~= "new" then return end
+    local last = first + (target.end_line or target.line) - target.line
+    local context = expansions[file]
+    if context then
+      M.reveal(context, first, lines)
+      if last ~= first then M.reveal(context, last, lines) end
+      return
+    end
+    if changed[file] or (filtered and filtered[file]) then return end
+    lines = lines or read(file, "new")
+    if not lines or not lines[first] then return end
+    unchanged[file] = unchanged[file] or { lines = lines, ranges = {} }
+    table.insert(unchanged[file].ranges, { first = first, last = last })
+  end
+  for _, item in ipairs(items) do
+    if item.status == "open" then include(resolve(item)) end
+  end
+  for path, context in pairs(unchanged) do
+    context.gaps = comment_gaps(context, previous[path])
+  end
+  return unchanged
+end
+
 function M.expand(context, index, direction, count)
   local gaps = context.gaps
   local i = direction < 0 and index - 1 or index

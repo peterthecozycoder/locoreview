@@ -54,11 +54,12 @@ function M.render(state, row, columns)
     mode = shortcut("mode", "S", " Full") .. gap
   end
   local notice = ""
-  local function alert(text)
-    if reserve(text, 3) then notice = notice .. paint("Medium", " " .. text .. " ") .. paint("Card", " ") end
+  local function alert(text, group)
+    if reserve(text, 3) then notice = notice .. paint(group, " " .. text .. " ") .. paint("Card", " ") end
   end
-  if review and (review.extra or 0) > 0 then alert(review.extra .. " outside full diff") end
-  if ctx.placement then alert(ctx.placement) end
+  if review and (review.extra or 0) > 0 then alert(review.extra .. " outside full diff", "Muted") end
+  if ctx.placement then alert(ctx.placement, ctx.placement == "Outdated" and "Medium" or "Muted") end
+  if ctx.unchanged then alert("Unchanged", "Muted") end
 
   local active = #(state.registry_runs or {})
   local runs = ""
@@ -124,8 +125,9 @@ function M.render(state, row, columns)
     if (handoff ~= "" or runs ~= "") and reserve("│ ") then progress = paint("Border", "│ ") .. progress end
   end
 
-  if ctx.index and #layout.files > 1 then
-    local position = ("%d/%d"):format(ctx.index, #layout.files)
+  local count_files = review and review.files and #review.files or #layout.files
+  if ctx.index and count_files > 1 then
+    local position = ("%d/%d"):format(ctx.index, count_files)
     if reserve(position, 2) then detail = detail .. gap .. paint("Muted", position) end
   end
   path = panel.tail(path, math.max(1, reserved + free))

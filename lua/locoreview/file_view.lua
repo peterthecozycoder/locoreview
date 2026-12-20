@@ -15,7 +15,7 @@ function M.tab(owner, get_layout, incremental, jump, mark)
       local file = layout.contexts[header]
       if file.status == "changed" then label_width = vim.fn.strdisplaywidth(labels.changed) + 2 end
       outside = outside - file.open
-      if file.status ~= "reviewed" then remaining = remaining + 1 end
+      if not file.unchanged and file.status ~= "reviewed" then remaining = remaining + 1 end
       added, removed = added + file.added, removed + file.removed
     end
     local title = incremental and " Since last review · " or " "
@@ -36,24 +36,26 @@ function M.tab(owner, get_layout, incremental, jump, mark)
         for _, header in ipairs(layout.files) do
           local ctx = layout.contexts[header]
           local count = ctx.open
-          local match = filter == 1 or filter == 2 and ctx.status ~= "reviewed" or filter == 3 and count > 0
+          local match = filter == 1
+            or filter == 2 and not ctx.unchanged and ctx.status ~= "reviewed"
+            or filter == 3 and count > 0
           if match and ctx.file:lower():find(query:lower(), 1, true) then
             row(ctx.file, ctx.file)
-            local status = labels[ctx.status] or ""
+            local status = ctx.unchanged and "Unchanged" or labels[ctx.status] or ""
             local compact = width < 64
             local status_width = compact and 3 or label_width
-            if compact then status = vim.fn.strcharpart(status, 0, 1) end
+            if compact then status = ctx.unchanged and "=" or vim.fn.strcharpart(status, 0, 1) end
             local plus, minus = ("  +%d"):format(ctx.added), (" -%d"):format(ctx.removed)
             local open = count > 0 and count .. " open" or "–"
             local stats = width >= 43
             local cells =
               math.max(1, width - status_width - 2 - (stats and (math.max(#plus, 7) + math.max(#minus, 7) + 10) or 0))
             part("  ")
-            part(panel.pad(status, status_width), colors[ctx.status])
+            part(panel.pad(status, status_width), ctx.unchanged and "LocoReviewSubtle" or colors[ctx.status])
             part(panel.pad(panel.tail(ctx.file, cells), cells), "LocoReviewStrong")
             if stats then
-              part(("%7s"):format(plus), "LocoReviewAddCount")
-              part(("%7s"):format(minus), "LocoReviewDeleteCount")
+              part(("%7s"):format(ctx.unchanged and "" or plus), "LocoReviewAddCount")
+              part(("%7s"):format(ctx.unchanged and "" or minus), "LocoReviewDeleteCount")
               part(("%9s"):format(open), count > 0 and "LocoReviewAction" or "LocoReviewSubtle")
             end
           end

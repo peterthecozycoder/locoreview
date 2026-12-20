@@ -47,7 +47,7 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 | `[f` / `]f` | Jump to the previous or next file header. From inside a patch, `[f` first lands on that file's header. |
 | `[u` / `]u` | Skip reviewed files and visit the previous or next **Unreviewed** or **Changed since review** file. |
 | `[c` / `]c` | Jump between hunks, even after expanding the lines between them. |
-| `[x` / `]x` | Reveal up to 10 unchanged lines above or below the current hunk. Repeat or use a count such as `5[x`. Inline hints show where to expand. |
+| `[x` / `]x` | Reveal up to 10 unchanged lines above or below the current hunk or source excerpt. Repeat or use a count such as `5[x`. Inline hints show where to expand. |
 | `[o` / `]o` | Visit each open thread, including several on the same line. The selected card moves closest to the code. |
 | `[r` / `]r` | Step through comments with agent replies ready for review, including replies on the same line. |
 | `gr` | Pick a reply ready for review and jump to its comment. A single match opens directly. |
@@ -71,6 +71,8 @@ The top bar shows your comparison, current file and its line changes on the left
 Press `F` or click the progress meter to open **Files**. **Tab** switches between **Files** and **Comments**. Each tab keeps its own search and cursor position until you close the window.
 
 The file list starts on **All**, with the current file selected when available. In **Since last review**, the list and line counts reflect the smaller diff. Click the open or high-priority count to open [Comments](#in-the-comment-browser), including threads outside the listed files.
+
+Files with open comments and no patch appear after the changed files with an **Unchanged** label. Nearby comments share an excerpt with three lines of context on either side. Use `[o` and `]o` to visit them or `go` to open the source. These files appear in **All** and **Open comments**. They stay out of **Needs review** and the progress meter, and you can’t mark them reviewed.
 
 ![Review overview with remaining files, open comment counts and review filters](screenshots/files.png)
 

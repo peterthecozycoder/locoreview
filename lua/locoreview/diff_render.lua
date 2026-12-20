@@ -34,8 +34,12 @@ function M.header(ctx, folded)
   if dir then part(dir, "LocoReviewSubtle") end
   part(name or ctx.file, "LocoReviewFile")
   if kinds[ctx.kind] then table.insert(parts, kinds[ctx.kind]) end
-  part("  +" .. ctx.added, "LocoReviewAddCount")
-  part(" -" .. ctx.removed, "LocoReviewDeleteCount")
+  if ctx.unchanged then
+    part("  Unchanged", "LocoReviewSubtle")
+  else
+    part("  +" .. ctx.added, "LocoReviewAddCount")
+    part(" -" .. ctx.removed, "LocoReviewDeleteCount")
+  end
   if ctx.open > 0 then part("  · " .. ctx.open .. " open", "LocoReviewAction") end
   if ctx.high > 0 then part("  " .. ctx.high .. " high priority", "LocoReviewHigh") end
   return parts
@@ -71,7 +75,7 @@ end
 ---@param resolve fun(item: Locoreview.Comment): integer?, string, string[]?
 ---@param read_legacy fun(file: string, side: string): string[]?
 ---@param statuses? table<string, string>
-function M.build(files, items, base, resolve, read_legacy, statuses, incremental, expansions)
+function M.build(files, items, base, resolve, read_legacy, statuses, incremental, expansions, unchanged)
   local layout = {
     rows = {},
     contexts = {},
@@ -100,6 +104,11 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
     rows_by_side[key] = rows_by_side[key] or {}
     rows_by_side[key][line] = #lines
   end
+  local function hint(count, first, last)
+    if count <= 0 then return end
+    local keys = first and "[x ↑" or last and "]x ↓" or "]x ↓   [x ↑"
+    layout.hints[#lines + 1] = ("  ⋯ %d hidden   %s"):format(count, keys)
+  end
   for i, file in ipairs(files) do
     context = { file = file.file, index = i, added = file.stats.added, removed = file.stats.removed }
     context.old_file, context.kind, context.open, context.high =
@@ -122,10 +131,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       local visible = diff_context.visible(expansion, hunk, j)
       local above, below = visible.above, visible.below
       local start = #lines + 1
-      if above and above > 0 then
-        local keys = j == 1 and "[x ↑" or "]x ↓   [x ↑"
-        layout.hints[start] = ("  ⋯ %d hidden   %s"):format(above, keys)
-      end
+      if above then hint(above, j == 1) end
       local separate = j == 1 or above ~= 0
       if separate then
         group = { row = start, first = j }
@@ -187,12 +193,42 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       end
       if expansion and j == #file.hunks then
         if below and below > 0 then
-          layout.hints[#lines + 1] = ("  ⋯ %d hidden   ]x ↓"):format(below)
+          hint(below, false, true)
         elseif not below and hunk.lines[#hunk.lines].type == "context" then
           layout.hints[#lines + 1] = "  ⋯ ]x ↓ Show more"
         end
       end
     end
+    append("")
+    context.end_row = #lines
+  end
+  for path, excerpt in vim.spairs(unchanged or {}) do
+    local source, gaps = excerpt.lines, excerpt.gaps
+    context = { file = path, unchanged = true, open = 0, high = 0, added = 0, removed = 0 }
+    layout.file_rows[path] = #lines + 1
+    table.insert(layout.files, #lines + 1)
+    append("", "LocoReviewFile")
+    for j = 1, #gaps do
+      local above, below = gaps[j - 1], gaps[j]
+      hint(above.last - above.first + 1, j == 1)
+      local section = { index = j }
+      for n = above.last + 1, below.first - 1 do
+        append(" " .. source[n], nil, {
+          file = path,
+          line = n,
+          side = "new",
+          comments = {},
+          content = source,
+          snapshot = base and source or nil,
+        })
+        layout.hunk_at[#lines] = section
+        numbers[#lines] = { n, n }
+        digits = math.max(digits, #tostring(n))
+        index(path, "new", n)
+      end
+    end
+    local tail = gaps[#gaps]
+    hint(tail.last - tail.first + 1, false, true)
     append("")
     context.end_row = #lines
   end
