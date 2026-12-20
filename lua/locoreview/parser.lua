@@ -58,38 +58,38 @@ local function parse_item(lines, start_i, commit)
     i = i + 1
   end
 
-  item.replies = nil
-  local issue_lines = {}
-  while i <= #lines and not lines[i]:match(markdown.REQUESTED_CHANGE) do
-    if lines[i]:match(header_pattern) or lines[i]:match(markdown.SEPARATOR_PATTERN) then break end
-    table.insert(issue_lines, markdown.unescape_line(lines[i]))
-    i = i + 1
-  end
-
-  item.issue = trim_blank_edges(table.concat(issue_lines, "\n"))
-  item.requested_change = ""
-
-  if i <= #lines and lines[i]:match(markdown.REQUESTED_CHANGE) then
-    i = i + 1
-    local requested_change_lines = {}
-    while i <= #lines do
-      if lines[i]:match(markdown.SEPARATOR_PATTERN) then
-        i = i + 1
-        break
-      end
-      if lines[i]:match(header_pattern) then break end
-      local json = lines[i]:match(markdown.AGENT_REPLY)
-      local reply = json and require("locoreview.replies").decode(json)
-      if reply then
-        item.replies = item.replies or {}
-        table.insert(item.replies, reply)
-      else
-        table.insert(requested_change_lines, markdown.unescape_line(lines[i]))
-      end
+  item.replies, item.feedback = nil, nil
+  local issue_lines, suggestion = {}, {}
+  local body = issue_lines
+  while i <= #lines do
+    local line = lines[i]
+    if line:match(markdown.SEPARATOR_PATTERN) then
       i = i + 1
+      break
     end
-    item.requested_change = trim_blank_edges(table.concat(requested_change_lines, "\n"))
+    if line:match(header_pattern) then break end
+    local json = line:match(markdown.AGENT_REPLY)
+    local reply = json and require("locoreview.replies").decode(json)
+    local raw = line:match(markdown.REVIEWER_REPLY)
+    if body == issue_lines and line:match(markdown.REQUESTED_CHANGE) then
+      body = suggestion
+    elseif raw then
+      local ok, note = pcall(vim.json.decode, raw)
+      if not ok or type(note) ~= "table" or type(note.text) ~= "string" or type(note.date) ~= "string" then
+        return nil, nil, id .. ": invalid reviewer reply"
+      end
+      item.feedback = item.feedback or {}
+      table.insert(item.feedback, note)
+    elseif reply then
+      item.replies = item.replies or {}
+      table.insert(item.replies, reply)
+    else
+      table.insert(body, markdown.unescape_line(line))
+    end
+    i = i + 1
   end
+  item.issue = trim_blank_edges(table.concat(issue_lines, "\n"))
+  item.requested_change = trim_blank_edges(table.concat(suggestion, "\n"))
 
   if not item.file or item.file == "" then return nil, nil, string.format("%s: missing required field: file", id) end
   if not item.line or item.line == "" then return nil, nil, string.format("%s: missing required field: line", id) end

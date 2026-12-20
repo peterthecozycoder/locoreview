@@ -142,19 +142,6 @@ function M.report_header(run)
     table.insert(parts, attention .. (attention == 1 and " needs attention" or " need attention"))
   end
   local lines = { table.concat(parts, " · "), "" }
-  if run.patch then
-    local p = run.patch
-    lines[2] = (" P Changes during run  ·  %d %s   +%d -%d"):format(
-      p.count,
-      p.count == 1 and "file" or "files",
-      p.added,
-      p.removed
-    )
-    if run.overlap then table.insert(lines, " Overlapping runs · changes can include other agents") end
-    table.insert(lines, "")
-  elseif run.patch_error then
-    table.insert(lines, " " .. run.patch_error)
-  end
   local model = run.model or run.configured_model
   if model or run.resumed_from then
     local label = model and ((run.model and "Model  " or "Configured model  ") .. model) or ""
@@ -185,14 +172,7 @@ function M.report(buf, run, lines, set_lines)
   set_lines(0, lines)
   style.span(buf, 1, 0, #" Agent report", "LocoReviewAction")
   for row, line in ipairs(lines) do
-    if row == 2 and run.patch then
-      style.span(buf, row, 1, #" P Changes during run", "LocoReviewAction")
-      local first, last = line:find("%+%d+")
-      style.span(buf, row, first - 1, last, "LocoReviewAddCount")
-      style.span(buf, row, last + 1, #line, "LocoReviewDeleteCount")
-    elseif row == 3 and run.overlap and run.patch then
-      style.line(buf, row, "DiagnosticWarn")
-    elseif headers[row] then
+    if headers[row] then
       style.line(buf, row, "LocoReviewFile")
       style.span(buf, row, #ids[row] + #" · ", #line, headers[row])
     elseif ids[row] then

@@ -57,6 +57,27 @@ function M.expand(context, index, direction, count)
   return false
 end
 
+-- Reveal the nearest hunk edge through a saved comment, including the
+-- one-line gap Git leaves between otherwise adjacent changes.
+function M.reveal(context, line, lines)
+  if not lines or not lines[line] then return end
+  local last = #context.gaps
+  for index = 0, last do
+    local gap = context.gaps[index]
+    local finish = gap.last or #lines
+    if gap.first <= line and line <= finish then
+      context.lines = lines
+      context.gaps[last].last = #lines
+      if index == 0 or (index < last and finish - line < line - gap.first) then
+        gap.last = line - 1
+      else
+        gap.first = line + 1
+      end
+      return
+    end
+  end
+end
+
 local function append(lines, source, first, last, offset)
   for n = first, last do
     table.insert(lines, { type = "context", text = " " .. source[n], new_line = n, old_line = n + offset })

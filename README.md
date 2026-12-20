@@ -28,17 +28,17 @@ Check out the branch you want to review and save your edits. Choose a comparison
 
 | Command | What you’ll see |
 | --- | --- |
-| `:ReviewPR` | Staged and unstaged changes to tracked files against `HEAD` |
+| `:ReviewPR` | Staged and unstaged changes against `HEAD`, including new non-ignored files |
 | `:ReviewPR origin/main` | Committed changes from the merge base with `origin/main` to `HEAD` |
 | `:ReviewSinceLast` | Working tree changes since you marked each file reviewed |
 | `:ReviewSinceLast origin/main` | Committed branch changes since you marked each file reviewed |
 
-Replace `origin/main` with your base branch. Both comparisons exclude untracked
-files. To include a new file, stage it first and use `:ReviewPR`.
+Replace `origin/main` with your base branch. Branch comparisons end at `HEAD`.
+Use plain `:ReviewPR` for local changes. You can review new files before staging them.
 
 **Try it once.** Press `F`, choose a file and press **Enter**. Press `]c` to reach a
 hunk, move onto a code line, then press `c`. Type a comment and press **Ctrl-S**.
-Press `K` to read the thread or `M` to mark the file reviewed and move on.
+Press `m` to mark the file reviewed. Use `]u` to find the next file that needs review.
 
 Read the line numbers as **Before → After**. Green `+` and red `−` rows show
 additions and removals. Stronger highlights show what changed inside a line.
@@ -47,14 +47,14 @@ change, again to ignore all whitespace, and once more to return to the default.
 
 ### Find a file
 
-Press `F` or click the review progress, open count or high-priority count in the
-top bar. The overview shows how many files remain, line changes, and open
-comments by priority.
+Press `F` or click review progress in the top bar to browse changed files.
+Click an open or high-priority count to browse comments.
 
 ![File overview with seven changed files, two reviewed files and two open comments on query.lua](doc/screenshots/files.png)
 
 - **Tab** cycles through **All**, **Needs review** and **Open comments**.
 - `/` filters by part of the full path. Submit an empty filter to clear it.
+- `m` marks the selected file reviewed. Press it again to unmark the file.
 - `j` and `k` move through the list. **Enter** jumps to the file. `q` or **Esc** closes the list.
 
 Back in the diff, use `[f` and `]f` for file headers or `[c` and `]c` for hunks.
@@ -63,33 +63,28 @@ sets the number of lines, so `5]x` shows up to five more. Use `go` on a current
 line to open its source in a new tab.
 
 Press `?` for [diff shortcuts](doc/guide.md#move-through-a-diff), then **Tab**
-for all commands. Press `?` again to return. Use `R` to refresh and `q` to
-close the diff. Reopening the same comparison restores your position.
+for all commands. The diff refreshes automatically after saves, when you
+return to the review tab and when an agent finishes. Press `q` to close.
+Reopening the same comparison restores your position.
 
 ### Add a comment
 
-Press `c` on a code line in the diff. The editor opens in Insert mode with the
-original code above **Comment**. Describe the problem, then press **Tab** if you
-want to suggest a change.
+Press `c` on a code line in the diff. Write the problem and any proposed fix
+in one comment. Press **Tab** to change the priority and **Ctrl-S** to save.
 
-![New comment on line 4 with the original code, Bug type, high priority and a suggested change](doc/screenshots/add.png)
+![A single comment on line 4 with the original code, Bug type and high priority](doc/screenshots/add.png)
 
 | In the editor | Action |
 | --- | --- |
-| **Tab** / **Shift-Tab** | Switch between **Comment** and **Suggested change** |
-| `/` | Pick a type in either field. Try `/bu` then **Enter** for Bug, or `/comment` to clear the label |
-| **@** | Filter [comment templates](doc/guide.md#comment-templates) as you type. Try `@test`, then **↑** or **↓** and **Enter** |
-| **Ctrl-P** | Append a [comment template](doc/guide.md#comment-templates) to your draft |
-| **Ctrl-G** | Cycle priority independently of type |
+| **Tab** | Cycle priority |
+| `/` | Pick a type. Try `/bu` then **Enter** for Bug, or `/comment` to clear the label |
+| **@** | Find a [comment template](doc/guide.md#comment-templates). Try `@test`, then **↑** or **↓** and **Enter** |
 | **Ctrl-T** | Change status when editing an existing comment |
-| **Ctrl-S** / **Ctrl-C** | Save from either field or discard the draft |
-
-Press **Esc** then `?` for [editor help](doc/guide.md#in-the-comment-editor).
-Press `?` again to close help and `i` to resume typing.
+| **Ctrl-S** / **Ctrl-C** | Save or discard the draft |
 
 ### Track reviewed files
 
-Press `m` to toggle a file’s review mark or `M` to mark it and advance.
+Press `m` in the diff or Files to toggle a file’s review mark.
 Use `[u` and `]u` to skip reviewed files. **Marking a file leaves its comments
 open.** In the full diff, reviewed files fold by default and expand again if
 a refresh detects changes. Look for a green **✓ Reviewed** or **↻ Changed since review**
@@ -111,7 +106,7 @@ compact comment cards.
 
 ![Since last review showing one replaced line and two compact comments](doc/screenshots/since.png)
 
-In this view, both `m` and `M` mark and advance. To undo a mark, press `S` for
+In this view, `m` hides the file you just reviewed. To undo a mark, press `S` for
 the full diff, find the file with `F`, and press `m` on its header.
 [More about review marks and snapshots](doc/guide.md#track-your-progress)
 
@@ -120,25 +115,25 @@ the full diff, find the file with `F`, and press `m` on its header.
 | Default key | Command | Action |
 | --- | --- | --- |
 | `<leader>ra` | `:ReviewAdd` | Comment on the current line or a Visual selection |
-| `<leader>rv` | `:ReviewShow` | Manage threads on this line |
+| `<leader>rv` | `:ReviewShow` | Jump to a comment on this line in the review |
 | `<leader>rl` | `:ReviewList` | Browse repository comments |
 | `<leader>rP` | `:ReviewPR` | Open the working tree diff |
 | — | `:ReviewToggleSigns` | Show or hide comment signs in source buffers |
 
 ## Browse comments
 
-In the diff, press `K` for threads on the current line or `L` for the whole
-repository. The repository browser remembers your **Open** or **All** filter.
-Press `a` to switch filters or **Enter** to open the selected comment in source.
+Press `L` in the diff or run `:ReviewList`. **Tab** switches between **Open**
+and **All**. Use `/` to search and **Enter** to jump to the selected comment
+in the review, even when several comments share a line.
 
-![Repository browser with two open comments, their suggested changes, priorities and types](doc/screenshots/comments.png)
+![Comments with priority, location and a short preview](doc/screenshots/comments.png)
 
-- In the diff, `[o` and `]o` visit open comments, including multiple comments on one line. In the browser they visit all visible comments.
-- In either view, `e` edits, `f` resolves or reopens, and `d` deletes after confirmation.
-- Resolved cards shrink to a green check and count. Move onto the marked line to read the thread. Move away to hide it.
-- If a comment needs reattachment, move to the replacement line in the diff and press `r`.
+In the diff, use `[o` and `]o` to visit open comments. Press **Enter** to
+expand earlier replies, `e` to edit, `f` to resolve or reopen, and `d` to
+delete after confirmation. Pause on a green check to preview a resolved
+comment. Press `r` to reply inline and **Ctrl-S** to save.
 
-[See all thread actions and browser shortcuts](doc/guide.md#in-the-comment-browser)
+[More about comments](doc/guide.md#work-with-comments)
 
 ## Hand comments to an agent
 
@@ -149,9 +144,9 @@ the reviewer has asked for a regression test.
 ![Agent handoff with the bug checked, the question unchecked, and a prompt preview requesting a test](doc/screenshots/handoff.png)
 
 1. Use `j` and `k` to move and **Space** to toggle one open comment. Press `a`
-   to select or clear the number shown. This affects open comments in the diff with no
-   active run or reply ready for review.
-2. Press `i` to add instructions and **Tab** to switch between the checklist
+   to select or clear all outstanding comments. The list includes new feedback,
+   reopened requests and retries. Closed, running and answered threads stay out.
+2. Press `i` for optional instructions shared by the whole run and **Tab** to switch between the checklist
    and prompt. Use `j` and `k` in the preview to scroll.
 3. Press `y` to copy the prompt and close, or `q` to cancel. To run an agent
    from Neovim, install and sign in to its CLI first.
@@ -176,55 +171,32 @@ These presets trade approval prompts for speed: an agent may change files in the
 ## Monitor agent runs
 
 Press `A` in the diff or run `:ReviewAgents` from another buffer in the checkout.
-Press **Enter** on a run for live output or its report. In the comment browser
-(`K`), select a thread with a reply and press `A` for the linked run or `T` for
-its transcript.
-
-**Press `P` on a run or reply** to inspect the [changes saved for that run](doc/guide.md#monitor-a-run).
-The patch compares the checkout at launch and finish. It can include concurrent
-edits. Known overlaps are flagged. Runs from before this feature have no patch.
-
-![The saved patch from one agent run adding a fallback for missing options](doc/screenshots/patch.png)
-
-- In live output, move up to pause scrolling and press `G` to catch up. Press `H` to expand or collapse the original handoff.
-- In a report, press **Enter** on an entry to jump to its comment or see the saved patch if a newer attempt has replaced it. Use `c` to choose a comment from the run.
-- Press `R` to refresh, `s` to stop a supported run after confirmation, or `gR` to prepare a retry for a failed, stopped or interrupted run. Closing Neovim leaves agents running.
-
-<details>
-<summary>See the run list, live output and completed report</summary>
+Press **Enter** to open live output or the finished report. On a report entry,
+**Enter** jumps to the comment in the review. Press `q` to go back.
 
 ![Agent runs grouped by activity and review status](doc/screenshots/runs.png)
 
-![Live output showing a command, patch and test run](doc/screenshots/live.png)
-
-![Completed report showing an addressed comment and the changes saved for that run](doc/screenshots/report.png)
-
-After a run ends, press `t` to switch between the report and transcript or
-`r` to inspect raw output. [All run shortcuts](doc/guide.md#monitor-a-run)
-
-</details>
+Use `t` to switch between a finished report and its transcript. To stop a
+supported run, press `s` and confirm. Closing Neovim leaves agents running.
+[More about agent runs](doc/guide.md#monitor-a-run)
 
 ## Verify a fix
 
-Press `gr` or click **ready** in the diff to jump to a reply. Use `[r` and
-`]r` to step through ready replies. The sample reply below shows the original
-line, the replacement and the check the agent reported.
+In the review, press `gr` or click **ready** to jump to a reply. Use `[r`
+and `]r` to step through replies. Press **Enter** to read earlier attempts.
 
-![Inline reply showing the original options lookup, its replacement and a reported check](doc/screenshots/reply.png)
+![Inline reply showing the original options lookup and a reported check](doc/screenshots/reply.png)
 
-1. Press `D` on the comment to visit the reported fix, `gl` to choose among
-   multiple locations, or `gA` to [compare saved excerpts](doc/guide.md#read-saved-code).
-2. Verify the code and reported checks. From the run view, `D` opens the full
-   working tree diff and `S` shows changes since review. Both include tracked
-   changes from anyone, even if you started with a branch comparison.
-3. Press `f` in the diff to resolve the comment. For another pass, press `K`
-   then `H` on the open thread, and `i` to explain what remains.
+Press `S` in the main review to compare against your last review marks.
+This includes everyone’s changes since you marked each file, even across
+multiple agent sessions. Verify the code and reported checks, then press `f`
+to resolve or `r` to reply. Use `H` to send the next handoff.
 
 ## Storage and configuration
 
 By default, `review.md` lives at the repository root. It can contain code
 excerpts, comments, handoff instructions and replies. Inspect it before
-deciding whether to commit or ignore it. File snapshots, run patches, logs and cursor
+deciding whether to commit or ignore it. File snapshots, logs and cursor
 positions stay under `stdpath("state")/locoreview/`.
 
 Set `collapse_reviewed = false` to keep reviewed files expanded or

@@ -40,10 +40,6 @@ local function describe(agent, info, session, width)
   return agent.name .. " · Access unknown · " .. table.concat(words, " "), "Access unknown"
 end
 
-local function eligible(row, active)
-  return row.item.status == "open" and not (row.placement or active[row.id] or replies.pending(row.item))
-end
-
 -- One-off commands use the same executable/argument contract as Lua config.
 local function command_args(command)
   local argv, word, quote = {}, nil, nil
@@ -79,8 +75,7 @@ local function command_args(command)
 end
 
 local function comment_line(row, run, width, location_width)
-  local closed = row.item.status ~= "open"
-  local box = closed and "[-]" or row.checked and "[x]" or "[ ]"
+  local box = row.checked and "[x]" or "[ ]"
   local prefix = "  " .. box .. " " .. row.id .. "  " .. style.pad(row.location, location_width) .. "  "
   local room = width - vim.fn.strdisplaywidth(prefix)
   local last = replies.pending(row.item)
@@ -93,23 +88,21 @@ local function comment_line(row, run, width, location_width)
     color = "DiagnosticOk"
   end
   local labels = {}
-  if closed then table.insert(labels, ui.statuses[row.item.status]) end
   if row.placement then table.insert(labels, row.placement) end
   if assignment then table.insert(labels, assignment) end
   local badge = table.concat(labels, " · ")
   -- Drop the agent's name before crowding out the issue or its status.
   if vim.fn.strdisplaywidth(badge) + 20 > room then
-    badge = closed and ui.statuses[row.item.status] or row.placement or (run and run.status) or (last and "Ready") or ""
+    badge = row.placement or (run and run.status) or (last and "Ready") or ""
   end
   local cells = room - (badge ~= "" and vim.fn.strdisplaywidth(badge) + 2 or 0)
   local issue = style.clip(row.issue:gsub("%s+", " "), cells)
   local body = prefix .. (badge ~= "" and style.pad(issue, cells) .. "  " or issue)
-  return body .. badge, { prefix = #prefix, body = #body, color = color, closed = closed }
+  return body .. badge, { prefix = #prefix, body = #body, color = color }
 end
 
-function M.open(owner, entries, path, ctx, active, on_launch, options)
-  options = options or {}
-  local prompt_options = { instructions = options.instructions, requests = {}, previous = {} }
+function M.open(owner, entries, path, ctx, active, refresh_review)
+  local prompt_options = { requests = {} }
   local agents = config.get().agents
   local action = #agents == 0 and "Enter command…" or #agents == 1 and ("Run " .. agents[1].name) or "Run with…"
   local info, sessions, new_session = {}, {}, false
@@ -142,44 +135,44 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     table.insert(rows, { text = "Custom command · Access unknown" })
   end
   local first_comment = #rows + 2
-  local section
-  local location_width = 0
-  for _, entry in ipairs(entries) do
-    if not section or entry.file ~= section.text then
-      if section then table.insert(rows, { text = "" }) end
-      section = { text = entry.file, total = 0 }
-      table.insert(rows, section)
+  local location_width
+  local function populate(checked)
+    while #rows >= first_comment - 1 do
+      table.remove(rows)
     end
-    section.total = section.total + 1
-    local item = entry.item
-    prompt_options.requests[item.id] = item
-    if options.selected and options.selected[item.id] and item.replies then
-      prompt_options.previous[item.id] = replies.latest(item)
+    prompt_options.requests = {}
+    local section
+    location_width = 0
+    for _, entry in ipairs(entries) do
+      if not section or entry.file ~= section.text then
+        if section then table.insert(rows, { text = "" }) end
+        section = { text = entry.file, total = 0 }
+        table.insert(rows, section)
+      end
+      section.total = section.total + 1
+      local item = entry.item
+      prompt_options.requests[item.id] = vim.deepcopy(item)
+      local first = entry.line or item.line
+      local location = "L" .. first
+      local target = entry.target or item
+      if target.end_line and target.end_line > target.line then
+        location = location .. "–" .. (first + target.end_line - target.line)
+      end
+      if (entry.side or item.line_ref) == "old" then location = location .. " (old)" end
+      location_width = math.max(location_width, vim.fn.strdisplaywidth(location))
+      local row = {
+        id = item.id,
+        item = item,
+        placement = entry.placement,
+        location = location,
+        section = section,
+        issue = (item.feedback and replies.feedback(item).text or item.issue):match("[^\n]*"),
+      }
+      row.checked = not checked or checked[item.thread or item.id] == true
+      table.insert(rows, row)
     end
-    local first = entry.line or item.line
-    local location = "L" .. first
-    local target = entry.target or item
-    if target.end_line and target.end_line > target.line then
-      location = location .. "–" .. (first + target.end_line - target.line)
-    end
-    if (entry.side or item.line_ref) == "old" then location = location .. " (old)" end
-    location_width = math.max(location_width, vim.fn.strdisplaywidth(location))
-    local row = {
-      id = item.id,
-      item = item,
-      placement = entry.placement,
-      location = location,
-      section = section,
-      issue = item.issue:match("[^\n]*"),
-    }
-    if options.selected then
-      row.checked = item.status == "open" and options.selected[item.id]
-    else
-      row.checked = eligible(row, by_comment)
-    end
-    table.insert(rows, row)
   end
-
+  populate()
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   local preview_buf = api.nvim_create_buf(false, true)
@@ -207,7 +200,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
       height = preview_height,
       title = " Prompt preview ",
       footer = style.footer({
-        width >= 40 and "i Edit instructions" or "i Instructions",
+        width >= 40 and "i Run instructions" or "i Instructions",
         width >= 40 and "Tab Switch panes" or "Tab Switch",
         width >= 53 and "j/k Scroll" or nil,
       }),
@@ -235,7 +228,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
   vim.wo[preview_win].linebreak = true
 
   local function footer(width, count, unchecked)
-    local hints = { "Ctrl-R " .. action, "? Help" }
+    local hints = { "Ctrl-R " .. action }
     local function add(hint)
       if vim.fn.strdisplaywidth(table.concat(hints, " · ") .. " · " .. hint) + 2 <= width then
         table.insert(hints, 2, hint)
@@ -250,7 +243,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
   local ids, prompt, targets, unchecked
   local function render()
     local cursor = api.nvim_win_get_cursor(win)
-    local lines, exceptions = {}, 0
+    local lines = {}
     ids, targets, unchecked = {}, {}, 0
     local width = api.nvim_win_get_width(win) - 1
     if ctx and #agents == 1 then
@@ -260,11 +253,9 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     end
     for _, row in ipairs(rows) do
       if row.total then row.checked_count = 0 end
-      if row.id and eligible(row, by_comment) then
+      if row.id then
         table.insert(targets, row)
         if not row.checked then unchecked = unchecked + 1 end
-      elseif row.checked then
-        exceptions = exceptions + 1
       end
       if row.checked then
         row.section.checked_count = row.section.checked_count + 1
@@ -293,7 +284,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
         style.line(buf, i, "LocoReviewFile")
       elseif mark then
         style.span(buf, i, 2, 5, row.checked and "LocoReviewAction" or "LocoReviewSubtle")
-        style.span(buf, i, 6, mark.closed and mark.body or mark.prefix, "LocoReviewSubtle")
+        style.span(buf, i, 6, mark.prefix, "LocoReviewSubtle")
         style.span(buf, i, mark.body, #lines[i], mark.color)
       elseif row.text ~= "" then
         style.span(buf, i, 0, math.min(11, #lines[i]), "LocoReviewSubtle")
@@ -303,10 +294,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
         end
       end
     end
-    local title = ("%s · %d of %d selected"):format(options.title or "Agent handoff", #ids, #entries)
-    if exceptions > 0 then
-      title = title .. " · " .. exceptions .. (exceptions == 1 and " exception" or " exceptions")
-    end
+    local title = ("%s · %d of %d selected"):format("Agent handoff", #ids, #entries)
     if new_session then
       title = title .. " · New session"
     elseif #agents > 1 and next(sessions) then
@@ -316,6 +304,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
       title = title .. " · " .. label
     end
     api.nvim_win_set_config(win, { title = " " .. title .. " ", footer = footer(width + 1, #targets, unchecked) })
+    cursor[1] = math.min(cursor[1], #rows)
     api.nvim_win_set_cursor(win, cursor)
     local next_prompt = #ids > 0 and runs.handoff(ids, review_path, ctx, active, nil, prompt_options) or ""
     if next_prompt ~= prompt then
@@ -354,7 +343,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     if api.nvim_win_is_valid(preview_win) then api.nvim_win_close(preview_win, true) end
     if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
   end
-  local function copy(legacy)
+  local function copy()
     if #ids == 0 then return ui.notify("Select at least one comment to copy") end
     if vim.fn.has("clipboard") == 0 then
       return ui.notify("Copy requires a Neovim clipboard provider. See :help clipboard.", vim.log.levels.WARN)
@@ -362,19 +351,15 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     local ok, result = pcall(vim.fn.setreg, "+", prompt, "v")
     if not ok or result ~= 0 then return ui.notify("Could not copy the handoff", vim.log.levels.ERROR) end
     close()
-    ui.notify(legacy and "Copied prompt · use y to copy" or "Copied prompt")
+    ui.notify("Copied prompt")
   end
   local function toggle()
     local row = rows[api.nvim_win_get_cursor(win)[1]]
     if not row.id then return ui.notify("Move to a comment with j or k") end
-    if row.item.status ~= "open" then return ui.notify("Reopen this comment before selecting it") end
     row.checked = not row.checked
     render()
   end
   local function toggle_eligible()
-    if #targets == 0 then
-      return ui.notify("No eligible comments. Use Space for other open comments or reopen a closed thread.")
-    end
     for _, row in ipairs(targets) do
       row.checked = unchecked > 0
     end
@@ -399,7 +384,21 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
       })
       local run, err = runs.launch(ctx, agent, selected, confirmed, launch_options)
       if not run then
-        if type(err) == "table" then
+        if err == runs.stale then
+          local checked = {}
+          for _, row in ipairs(targets) do
+            checked[row.item.thread or row.id] = row.checked
+          end
+          local updated = refresh_review()
+          if not updated or #updated == 0 then
+            close()
+          else
+            entries = updated
+            populate(checked)
+            render()
+          end
+          ui.notify(err)
+        elseif type(err) == "table" then
           ui.prompt_confirm(
             "Already assigned to " .. err.message .. ". Launch " .. agent.name .. " anyway?",
             function(yes)
@@ -417,7 +416,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
         return
       end
       close()
-      on_launch()
+      refresh_review()
       ui.notify(("Started %s #%d on %s"):format(agent.name, run.id, table.concat(selected, ", ")))
     end
     local function custom_command()
@@ -468,9 +467,7 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
   end
   local function switch() api.nvim_set_current_win(api.nvim_get_current_win() == win and preview_win or win) end
 
-  local shortcuts = {}
-  local function bind(buffers, label, desc, mappings)
-    table.insert(shortcuts, { label, desc })
+  local function bind(buffers, desc, mappings)
     for _, pane in ipairs(buffers) do
       for key, callback in pairs(mappings) do
         vim.keymap.set("n", key, callback, { buffer = pane, silent = true, nowait = true, desc = desc })
@@ -478,17 +475,14 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     end
   end
   local both = { buf, preview_buf }
-  table.insert(shortcuts, { "Checklist" })
-  bind({ buf }, "j / k", "Next / previous comment", { j = function() move(1) end, k = function() move(-1) end })
-  bind({ buf }, "Space", "Toggle one open comment", { ["<Space>"] = toggle })
-  bind({ buf }, "a", "Toggle eligible comments", { a = toggle_eligible })
-  table.insert(shortcuts, { "Prompt preview" })
-  bind({ preview_buf }, "j / k", "Scroll down / up", { j = "gj", k = "gk" })
-  table.insert(shortcuts, { "Either pane" })
-  bind(both, "Tab", "Switch panes", { ["<Tab>"] = switch })
-  bind(both, "i", "Edit instructions", { i = instructions })
+  bind({ buf }, "Next / previous comment", { j = function() move(1) end, k = function() move(-1) end })
+  bind({ buf }, "Toggle one open comment", { ["<Space>"] = toggle })
+  bind({ buf }, "Toggle eligible comments", { a = toggle_eligible })
+  bind({ preview_buf }, "Scroll down / up", { j = "gj", k = "gk" })
+  bind(both, "Switch panes", { ["<Tab>"] = switch })
+  bind(both, "Edit instructions", { i = instructions })
   if next(info) then
-    bind(both, "n", "Toggle a fresh session when ↩ or busy is shown", {
+    bind(both, "Toggle a fresh session when ↩ or busy is shown", {
       n = function()
         if not next(sessions) then return end
         new_session = not new_session
@@ -496,29 +490,9 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
       end,
     })
   end
-  bind(
-    both,
-    "y / Ctrl-S",
-    "Copy prompt and close",
-    { y = function() copy(false) end, ["<C-s>"] = function() copy(true) end }
-  )
-  bind(both, "Ctrl-R", action, { ["<C-r>"] = submit })
-  bind(both, "q / Esc / Ctrl-C", "Cancel handoff", { q = close, ["<Esc>"] = close, ["<C-c>"] = close })
-  table.insert(shortcuts, { "Eligible comments" })
-  table.insert(shortcuts, { "", "Open in this diff, with no active run" })
-  table.insert(shortcuts, { "", "and no reply ready for review." })
-  table.insert(shortcuts, { "", "a leaves exceptions selected." })
-  if ctx then
-    if #agents == 1 and info[agents[1].name] then
-      local agent = agents[1]
-      table.insert(shortcuts, { "Agent", (describe(agent, info[agent.name])) })
-    end
-    table.insert(shortcuts, { "Checkout", vim.fn.strtrans(ctx.root) })
-  end
-  for _, pane in ipairs({ win, preview_win }) do
-    require("locoreview.help").attach(pane, "Agent handoff", shortcuts, owner)
-  end
-
+  bind(both, "Copy prompt and close", { y = copy })
+  bind(both, action, { ["<C-r>"] = submit })
+  bind(both, "Cancel handoff", { q = close, ["<Esc>"] = close, ["<C-c>"] = close })
   api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
     group = group,
     callback = function()
@@ -544,14 +518,6 @@ function M.open(owner, entries, path, ctx, active, on_launch, options)
     { group = group, buffer = buf, once = true, callback = function() api.nvim_del_augroup_by_id(group) end }
   )
   render()
-  if options.selected then
-    for i, row in ipairs(rows) do
-      if row.checked then
-        first_comment = i
-        break
-      end
-    end
-  end
   api.nvim_win_set_cursor(win, { first_comment, 0 })
   return win,
     function(current)

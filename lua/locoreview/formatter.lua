@@ -52,8 +52,13 @@ function M.format(items)
     table.insert(lines, "")
     append_block(lines, "issue", item.issue or "")
     table.insert(lines, "")
-    append_block(lines, "requested_change", item.requested_change or "")
-    table.insert(lines, "")
+    if item.requested_change and item.requested_change ~= "" then
+      append_block(lines, "requested_change", item.requested_change)
+      table.insert(lines, "")
+    end
+    for _, note in ipairs(item.feedback or {}) do
+      table.insert(lines, "reviewer_reply: " .. vim.json.encode(note))
+    end
     for _, reply in ipairs(item.replies or {}) do
       table.insert(lines, "agent_reply: " .. vim.json.encode(reply))
     end

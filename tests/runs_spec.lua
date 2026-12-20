@@ -102,7 +102,7 @@ describe("agent lifecycle", function()
     press("q")
     press("H")
     assert.matches("[x] RV-0001", lines(), 1, true)
-    assert.matches("[ ] RV-0002", lines(), 1, true)
+    assert.is_nil(lines():find(ids[2], 1, true))
     press("q")
     assert(runs.launch(ctx, agent, { ids[1] })) -- No active assignment conflict.
   end)

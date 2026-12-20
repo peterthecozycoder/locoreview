@@ -37,10 +37,19 @@ function M.target(loc)
   return { file = loc.file, line = loc.start_line, end_line = loc.end_line, line_ref = "new", anchor = loc.anchor }
 end
 
+-- A later discussion-only reply does not move the implementation.
 function M.latest(item)
-  local r = item.replies and item.replies[#item.replies]
-  if r and r.status == "finished" and (r.outcome == "addressed" or r.outcome == "already_fixed") then
-    return r.locations
+  for index = #(item.replies or {}), 1, -1 do
+    local r = item.replies[index]
+    if
+      r.status == "finished"
+      and (r.outcome == "addressed" or r.outcome == "already_fixed")
+      and r.locations
+      and r.locations[1]
+      and r.locations[1].role == "primary"
+    then
+      return r.locations
+    end
   end
 end
 
@@ -89,22 +98,18 @@ function M.before(run)
   for _, item in ipairs(require("locoreview.store").load(run.review_file) or {}) do
     if selected[item.id] and (not item.thread or selected[item.id] == item.thread) then
       local prior = M.latest(item)
-      local target = prior and prior[1] and prior[1].role == "primary" and M.target(prior[1]) or item
+      local target = prior and M.target(prior[1]) or item
       if target.line_ref ~= "old" and target.anchor then
         local lines = read(target.file)
-        local first = anchor.resolve(target, lines)
+        local first, count = anchor.resolve(target, lines)
         if first then
-          before[item.id] = { file = target.file, lines = lines, first = first, count = #target.anchor.selected }
+          before[item.id] =
+            { file = target.file, lines = lines, first = first, count = count or #target.anchor.selected }
         end
       end
     end
   end
   return before
-end
-
-local function changes(old, new)
-  local diff = vim.text and vim.text.diff or vim.diff
-  return diff(table.concat(old, "\n") .. "\n", table.concat(new, "\n") .. "\n", { result_type = "indices" })
 end
 
 function M.checkout(root) return reader(vim.uv.fs_realpath(root)) end
@@ -121,7 +126,7 @@ function M.capture(read, result, before, locations)
       if not vim.tbl_contains(result.files, loc.file) then return end
       if before and before.file == loc.file then
         local overlaps = false
-        for _, h in ipairs(changes(before.lines, lines)) do
+        for _, h in ipairs(anchor.changes(before.lines, lines)) do
           if h[4] > 0 and h[3] <= loc.end_line and h[3] + h[4] > loc.start_line then overlaps = true end
         end
         if not overlaps then return end
@@ -156,7 +161,7 @@ function M.capture(read, result, before, locations)
   then
     local lines = read(before.file)
     if lines then
-      for _, h in ipairs(changes(before.lines, lines)) do
+      for _, h in ipairs(anchor.changes(before.lines, lines)) do
         -- Only replace the exact reviewed span. A larger rewrite is ambiguous.
         if h[1] == before.first and h[2] == before.count and h[4] > 0 then
           add({ file = before.file, start_line = h[3], end_line = h[3] + h[4] - 1, role = "primary" }, true)

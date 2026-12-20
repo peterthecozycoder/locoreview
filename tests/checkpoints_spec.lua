@@ -90,6 +90,33 @@ describe("review checkpoints", function()
     assert.are.equal("reviewed", capture(branch).status.a)
   end)
 
+  it("tracks new files without staging, excludes ignored files and preserves incremental review", function()
+    fs.write(".git/info/exclude", "ignore.me\n")
+    fs.write("ignore.me", "ignored")
+    fs.write("new file.lua", "first\n")
+    fs.write("empty", "")
+    fs.write("review.md", "# Review Comments\n")
+    local view = capture()
+    assert.is_nil(view.status["ignore.me"])
+    assert.is_nil(view.status["review.md"])
+    assert.equals("unreviewed", view.status["new file.lua"])
+    assert(mark(view, "empty"))
+    assert(mark(view, "new file.lua"))
+    assert.equals("", git("diff", "--cached", "--name-only"))
+    assert.equals("reviewed", capture().status["new file.lua"])
+    fs.write("new file.lua", "second\n")
+    local next_view = capture()
+    assert.equals("changed", next_view.status["new file.lua"])
+    local patch = assert(checkpoints.incremental(next_view))
+    local found
+    for _, file in ipairs(patch) do
+      if file.file == "new file.lua" then found = file end
+    end
+    assert.equals("-first", found.hunks[1].lines[1].text)
+    assert.equals("+second", found.hunks[1].lines[2].text)
+    assert.is_nil(capture(runs.context(ctx.root, ctx.review_file, "base")).status["new file.lua"])
+  end)
+
   it("rejects a mark if the same bytes became untracked", function()
     local view = capture()
     git("rm", "--cached", "-q", "a")

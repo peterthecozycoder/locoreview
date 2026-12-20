@@ -7,6 +7,7 @@ M.ITEM_ID_PATTERN = "^###?%s+(RV%-%d+)%s*$"
 M.SEPARATOR_PATTERN = "^%-%-%-%s*$"
 
 M.REQUESTED_CHANGE = "^requested_change:%s*$"
+M.REVIEWER_REPLY = "^reviewer_reply: (.*)"
 M.AGENT_REPLY = "^agent_reply: (.*)"
 
 local function needs_escape(line)
@@ -14,6 +15,7 @@ local function needs_escape(line)
     or line:match(M.SEPARATOR_PATTERN)
     or line:match(M.ITEM_ID_PATTERN)
     or line:match(M.REQUESTED_CHANGE)
+    or line:match(M.REVIEWER_REPLY)
     or line:match(M.AGENT_REPLY)
 end
 

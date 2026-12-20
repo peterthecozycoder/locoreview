@@ -9,7 +9,7 @@ Include exactly one entry per assigned ID. Use addressed, already_fixed, needs_c
 For each fix give one primary implementation range, then related and test ranges as needed (roles primary, related, test).
 Use final checkout paths relative to the repo and inclusive 1-based lines. Re-read before reporting. Limit each range to 200 lines and each result to 12 locations. Use [] if deleted or uncertain.
 Write each JSON summary as a self-contained reply in the review thread. Answer any question directly, give your judgment, and explain why using the code. Use addressed for a fully answered question.
-If applicable, describe what changed or what blocked you. List only files you changed and checks you ran with their results as strings. Use [] when none. Leave the review file untouched.]]
+For changes, briefly explain what changed and where, what you tested and the results. State anything incomplete or unverified. For existing implementations, point to the relevant code. List only files you changed and checks you ran with their results as strings. Use [] when none. Leave the review file untouched.]]
 
 local labels = {
   addressed = "Addressed",
@@ -21,6 +21,24 @@ local labels = {
 function M.label(result) return result and labels[result.outcome] or "No structured reply" end
 
 function M.latest(item) return item.replies and item.replies[#item.replies] end
+
+function M.feedback(item) return item.feedback and item.feedback[#item.feedback] end
+
+-- Keep each reviewer message next to the attempt it responds to.
+function M.conversation(item)
+  local history = {}
+  local function notes(uid)
+    for _, note in ipairs(item.feedback or {}) do
+      if note.after == uid then table.insert(history, note) end
+    end
+  end
+  notes(nil)
+  for _, reply in ipairs(item.replies or {}) do
+    table.insert(history, reply)
+    notes(reply.uid)
+  end
+  return history
+end
 
 -- The review file travels with the checkout. Local history may be missing.
 function M.pending(item)
@@ -178,7 +196,7 @@ end
 function M.lines(r)
   local status = r.status == "finished" and "" or " · " .. r.status .. (r.outcome and " · Partial" or "")
   local lines = { ("%s #%d · %ds%s"):format(r.agent, r.run, r.elapsed, status) }
-  if r.instructions then table.insert(lines, "Your follow-up: " .. r.instructions) end
+  if r.instructions then table.insert(lines, "Run instructions: " .. r.instructions) end
   if not r.outcome then
     table.insert(lines, (r.ambiguous and "Duplicate ID · " or "") .. "No structured reply")
   else

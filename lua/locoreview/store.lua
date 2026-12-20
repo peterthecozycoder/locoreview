@@ -79,7 +79,17 @@ function M.update(items, id, fields)
   local updated_items = util.deepcopy(items or {})
   for _, item in ipairs(updated_items) do
     if item.id == id then
-      if item.status ~= "open" and fields and fields.status == "open" then item.assigned_to = nil end
+      if
+        fields
+        and (
+          (item.status ~= "open" and fields.status == "open")
+          or fields.feedback
+          or (fields.issue and fields.issue ~= item.issue)
+          or (fields.requested_change and fields.requested_change ~= item.requested_change)
+        )
+      then
+        item.assigned_to = nil
+      end
       for key, value in pairs(fields or {}) do
         if key ~= "thread" then item[key] = value end
       end
@@ -96,6 +106,19 @@ function M.update(items, id, fields)
     end
   end
   return nil, string.format("item not found: %s", tostring(id))
+end
+
+function M.reply(items, id, text)
+  for _, item in ipairs(items) do
+    if item.id == id then
+      if item.status ~= "open" then return nil, "Reopen the thread before replying" end
+      local feedback = vim.deepcopy(item.feedback or {})
+      local latest = require("locoreview.replies").latest(item)
+      table.insert(feedback, { text = text, date = util.now_utc(), after = latest and latest.uid })
+      return M.update(items, id, { feedback = feedback })
+    end
+  end
+  return nil, "Thread no longer exists"
 end
 
 function M.delete(items, id)
@@ -180,7 +203,7 @@ function M.mutate(path, target, operation, value)
         return operation(items, item.id, value)
       end
     end
-    return nil, target.id .. " changed or was deleted. Refresh the review before trying again."
+    return nil, target.id .. " changed or was deleted. Try again."
   end)
 end
 

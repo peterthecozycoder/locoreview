@@ -64,8 +64,6 @@ function M.directory(ctx, id) return ctx.dir .. "/runs/" .. id end
 ---@field can_stop? boolean
 ---@field exit_code? integer
 ---@field detail? string
----@field patch? {count: integer, added: integer, removed: integer, digest: string}
----@field patch_error? string
 ---@field overlap? boolean
 ---@field comments {id: string, file: string, thread: string}[]
 ---@field results? table<string, table> Indexed by comment ID.
@@ -230,7 +228,7 @@ end
 
 function M.handoff(ids, path, ctx, active, run, options)
   local task = string.format("Please review %s in `%s`. ", table.concat(ids, ", "), path)
-    .. "Read each comment and its suggested change, then check the current code. "
+    .. "Read each comment, then check the current code. "
     .. "If a line has moved, use the saved code excerpt when available to locate it.\n\n"
     .. "Address only the IDs in this handoff. Answer questions directly without assuming they require edits. "
     .. "Make the smallest changes needed. Skip unrelated refactoring, cleanup and speculative improvements. "
@@ -245,20 +243,30 @@ function M.handoff(ids, path, ctx, active, run, options)
       .. "Do not restore your earlier implementation unless the latest feedback calls for it."
   end
   for _, id in ipairs(ids) do
-    local reply = options and options.previous and options.previous[id]
-    if reply then
-      local lines = replies.lines(reply)
-      task = task .. "\n\nPrevious attempt for " .. id .. ":\n" .. table.concat(lines, "\n")
+    local item = options and options.requests and options.requests[id]
+    if item then
+      for _, message in ipairs(replies.conversation(item)) do
+        if message.text then
+          task = task .. "\n\nReviewer reply for " .. id .. " (" .. message.date .. "):\n" .. message.text
+        elseif message == replies.latest(item) then
+          task = task .. "\n\nPrevious attempt for " .. id .. ":\n" .. table.concat(replies.lines(message), "\n")
+        end
+      end
     end
   end
   if options and options.instructions then task = task .. "\n\nReviewer follow-up: " .. options.instructions end
   local contract = replies.prompt
   if not ctx then return task .. "\n\n" .. contract end
   local comparison = ctx.base and ("committed changes in " .. ctx.base .. "...HEAD")
-    or "staged and unstaged changes against HEAD (git diff HEAD)"
+    or "staged and unstaged changes against HEAD (git diff HEAD) and non-ignored untracked files (git ls-files --others --exclude-standard)"
   local lines = {
     task,
     "Work directly in " .. ctx.root .. ". Inspect " .. comparison .. " in this checkout.",
+    "For context, look up earlier decisions in the review file or in "
+      .. ctx.dir
+      .. "/runs/<number>/run.json (results by ID, files and checks). "
+      .. "Use the thread identity when IDs have been reused. Verify earlier claims against current code. "
+      .. "Only act on selected threads. Preserve resolved decisions unless the reviewer overrides them.",
     "Before each edit, read the current file and check "
       .. ctx.registry
       .. " for other active runs if the registry exists.",
@@ -337,11 +345,15 @@ local function same_request(before, current)
     "severity",
     "issue",
     "requested_change",
+    "feedback",
+    "replies",
   }) do
     if not vim.deep_equal(before[key], current[key]) then return false end
   end
   return true
 end
+
+M.stale = "Handoff changed. Try again."
 
 function M.launch(ctx, agent, ids, confirmed, options)
   if not ctx then return nil, "Open a Git checkout to launch an agent" end
@@ -374,26 +386,16 @@ function M.launch(ctx, agent, ids, confirmed, options)
       for _, item in ipairs(items) do
         if selected[item.id] then
           local thread = options and options.threads and options.threads[item.id]
-          if thread and thread ~= item.thread then
-            return nil, "A selected comment was replaced. Reopen the handoff to refresh it."
-          end
+          if thread and thread ~= item.thread then return nil, M.stale end
           local expected = options and options.requests and options.requests[item.id]
-          if expected and not same_request(expected, item) then
-            return nil, item.id .. " changed or was replaced. Refresh the review and reopen the handoff."
-          end
-          if item.status ~= "open" then
-            return nil, item.id .. " is no longer open. Reopen the handoff to refresh it."
-          end
-          local previous = options and options.previous and options.previous[item.id]
-          if previous and not vim.deep_equal(previous, replies.latest(item)) then
-            return nil, item.id .. " has a different reply. Reopen the handoff to review it."
-          end
+          if expected and not same_request(expected, item) then return nil, M.stale end
+          if item.status ~= "open" then return nil, M.stale end
           item.thread = item.thread or uid .. "-" .. item.id
           table.insert(comments, { id = item.id, file = item.file, thread = item.thread })
           item.assigned_to, item.updated_at = agent.name, now
         end
       end
-      if #comments ~= #ids then return nil, "A selected comment was removed. Reopen the handoff to refresh it." end
+      if #comments ~= #ids then return nil, M.stale end
 
       local id = registry.last_id + 1
       while uv.fs_stat(M.directory(ctx, id)) do

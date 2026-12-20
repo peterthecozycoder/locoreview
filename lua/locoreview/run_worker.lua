@@ -18,7 +18,6 @@ ctx.registry = ctx.dir .. "/active-runs.json"
 local initial = runs.registry(ctx)
 local starting = runs.record(dir)
 local captured, before = pcall(fixes.before, starting)
-local recording, finish_patch = pcall(require("locoreview.run_patch").begin, starting)
 local input = uv.new_pipe(false)
 local child, agent_pid, exit_code, signal
 local windows = vim.fn.has("win32") == 1
@@ -106,17 +105,6 @@ run.exit_code, run.signal = exit_code, signal
 if run.provider then
   run.session_id = state.session_id or run.session_id
   run.model = state.model
-end
--- Publish the patch before the terminal run record. A missing snapshot
--- must never prevent the agent's report or the active registry cleanup.
-local saved, patch = recording, finish_patch
-if recording then
-  saved, patch = pcall(finish_patch, dir)
-end
-if saved then
-  run.patch = patch
-else
-  run.patch_error = "Changes unavailable · " .. tostring(patch):match("^[^\r\n]*")
 end
 local success = exit_code == 0 and signal == 0
 local detail = signal ~= 0 and ("Signal " .. signal) or ("Exit " .. exit_code)

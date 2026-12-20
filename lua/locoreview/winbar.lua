@@ -43,17 +43,20 @@ function M.render(state, row, columns)
   local comparison = state.base and state.base .. "...HEAD" or "Working tree"
   local mode = ""
   if state.incremental then
-    if reserve("Since last review", 3) then
-      mode = paint("Low", " Since last review ") .. paint("Card", " ")
+    if reserve("S Since last review", 3) then
+      mode = link("mode", paint("Low", " S Since last review ")) .. paint("Card", " ")
     elseif reserve("Since", 3) then
-      mode = paint("Low", " Since ") .. paint("Card", " ")
+      mode = link("mode", paint("Low", " Since ")) .. paint("Card", " ")
     end
+  elseif columns >= 96 and reserve("S Full diff", 3) then
+    mode = shortcut("mode", "S", " Full diff") .. gap
+  elseif reserve("S Full", 2) then
+    mode = shortcut("mode", "S", " Full") .. gap
   end
   local notice = ""
   local function alert(text)
     if reserve(text, 3) then notice = notice .. paint("Medium", " " .. text .. " ") .. paint("Card", " ") end
   end
-  if state.needs_refresh then alert("R refresh") end
   if review and (review.extra or 0) > 0 then alert(review.extra .. " outside full diff") end
   if ctx.placement then alert(ctx.placement) end
 
@@ -93,12 +96,12 @@ function M.render(state, row, columns)
     if reserve("W " .. short, 2) then filter = shortcut("whitespace", "W", " " .. short) .. gap end
   end
 
+  local handoff = ""
+  if reserve("H Handoff", 2) then handoff = shortcut("handoff", "H", " Handoff") .. gap end
   local detail = ""
   if ctx.placement then
     local hint = "go Open source"
-    if layout.rows[row].unplaced then
-      hint = ctx.placement == "Needs reattachment" and "On replacement line press r" or "D Checkout diff"
-    end
+    if layout.rows[row].unplaced then hint = "r Reply" end
     if reserve(hint, 2) then detail = gap .. paint("Muted", hint) end
   elseif ctx.index then
     local plus, minus = "+" .. ctx.added, "-" .. ctx.removed
@@ -107,8 +110,6 @@ function M.render(state, row, columns)
     end
   end
 
-  local handoff = ""
-  if reserve("H Handoff", 2) then handoff = shortcut("handoff", "H", " Handoff") .. gap end
   if help ~= "" and reserve(" Help") then help = gap .. shortcut("help", "?", " Help") end
   if active == 0 and reserve("A Runs", 2) then runs = shortcut("runs", "A", " Runs") .. gap end
   if high ~= "" and reserve(" priority") then high = high .. "priority " end
@@ -142,8 +143,8 @@ function M.render(state, row, columns)
     .. "%="
     .. notice
     .. count(ready, "Low", "ready")
-    .. count(open, "BarMode", "files")
-    .. count(high, "High", "files")
+    .. count(open, "BarMode", "comments")
+    .. count(high, "High", "comments")
     .. filter
     .. handoff
     .. runs

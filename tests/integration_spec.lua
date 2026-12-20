@@ -10,27 +10,25 @@ describe("comment workflow", function()
   end)
   after_each(function()
     vim.cmd("stopinsert")
+    require("locoreview.pr_view").close()
     for _, win in ipairs(vim.api.nvim_list_wins()) do
       if vim.api.nvim_win_get_config(win).relative ~= "" then vim.api.nvim_win_close(win, true) end
     end
     vim.fn.delete(path)
   end)
-  it("stores template intent, shows it in the browser and clears it on edit", function()
-    local select = vim.ui.select
-    vim.ui.select = function(list, _, choose) choose(list[1]) end
+  it("stores template intent, shows it in the diff and clears it on edit", function()
     vim.cmd("ReviewAdd")
-    press("<C-p>")
-    vim.ui.select = select
+    require("tests.helpers").keys("i@over<CR><Esc>")
     press("<C-s>")
     local store = require("locoreview.store")
     assert.are.equal("suggestion", store.load(path)[1].intent)
     vim.cmd("ReviewShow")
-    assert.matches("Suggestion", table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"))
+    assert.matches("Suggestion", require("tests.helpers").cards())
     press("e")
     require("tests.helpers").keys("i/comment<CR><Esc>")
     press("<C-s>")
     assert.is_nil(store.load(path)[1].intent)
-    assert.is_nil(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("Suggestion"))
+    assert.is_nil(require("tests.helpers").cards():find("Suggestion"))
     press("q")
   end)
   it("adds, views, edits and resolves a comment through real commands", function()
@@ -44,15 +42,9 @@ describe("comment workflow", function()
     local store = require("locoreview.store")
     assert.are.equal("First comment", store.load(path)[1].issue)
     vim.cmd("ReviewShow")
-    local popup
-    for _, win in ipairs(vim.api.nvim_list_wins()) do
-      if vim.api.nvim_win_get_config(win).relative ~= "" then popup = win end
-    end
-    assert.is_truthy(popup)
-    assert.matches(
-      "First comment",
-      table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(popup), 0, -1, false), "\n")
-    )
+    local review = vim.api.nvim_get_current_win()
+    assert.is_true(require("locoreview.pr_view").is_open())
+    assert.matches("First comment", require("tests.helpers").cards())
     press("e")
     -- A second comment arrives while the editor is open.
     local latest = store.insert(
@@ -66,7 +58,7 @@ describe("comment workflow", function()
     assert.are.equal(2, #items)
     assert.are.equal("Edited comment", items[1].issue)
     assert.are.equal("Concurrent comment", items[2].issue)
-    assert.are.equal(popup, vim.api.nvim_get_current_win())
+    assert.are.equal(review, vim.api.nvim_get_current_win())
     press("f")
     assert.are.equal("fixed", store.load(path)[1].status)
   end)

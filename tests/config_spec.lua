@@ -3,16 +3,6 @@ package.path = "./lua/?.lua;./lua/?/init.lua;" .. package.path
 describe("review config", function()
   local config = require("locoreview.config")
 
-  it("returns a validation error for non-table picker config", function()
-    local normalized, err = config.normalize({
-      picker = false,
-    })
-
-    assert.is_nil(normalized)
-    assert.is_truthy(err)
-    assert.is_truthy(err:match("picker must be a table"))
-  end)
-
   it("hides trailing whitespace by default and accepts boolean overrides", function()
     assert.are.equal("trailing", config.normalize({}).ignore_whitespace)
     assert.is_false(config.normalize({ ignore_whitespace = false }).ignore_whitespace)

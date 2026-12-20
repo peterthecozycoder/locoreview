@@ -89,22 +89,29 @@ local function add(opts)
   M.add_at(file, line, end_line, nil, require("locoreview.anchor").capture(lines, line, end_line))
 end
 
-function M.show_at(file, line, side)
+local function context()
   local path = review_path()
-  if not path then return end
-  return require("locoreview.comment_view").open(path, { file = file, line = line, side = side or "new" })
+  if path then return require("locoreview.runs").context(git.repo_root(), path) end
 end
 
 function M.register()
   vim.api.nvim_create_user_command("ReviewAdd", add, { range = true, desc = "Add a comment on this line or range" })
   vim.api.nvim_create_user_command("ReviewShow", function()
     local file = buffer_path()
-    if file then M.show_at(file, vim.api.nvim_win_get_cursor(0)[1]) end
-  end, { desc = "Read and manage comments on this line" })
+    local ctx = file and context()
+    if ctx then require("locoreview.comment_view").show_at(ctx, file, vim.api.nvim_win_get_cursor(0)[1]) end
+  end, { desc = "Jump to a comment on this line in the review" })
   vim.api.nvim_create_user_command("ReviewList", function()
+    local ctx = context()
+    if ctx then require("locoreview.comment_view").open(ctx) end
+  end, { desc = "Browse review comments" })
+  vim.api.nvim_create_user_command("ReviewQuickfix", function()
     local path = review_path()
-    if path then require("locoreview.comment_view").open(path) end
-  end, { desc = "Browse and manage review comments" })
+    if not path then return end
+    local items, err = store.load(path)
+    if not items then return ui.notify(err, vim.log.levels.ERROR) end
+    if require("locoreview.qf").populate(items, nil, path) then vim.cmd("copen") end
+  end, { desc = "Send open comments to quickfix" })
   vim.api.nvim_create_user_command(
     "ReviewSinceLast",
     function(opts) require("locoreview.pr_view").open(opts.args ~= "" and opts.args or nil, true) end,

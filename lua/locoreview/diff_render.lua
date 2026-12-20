@@ -1,6 +1,5 @@
 -- Build the diff and its navigation index without accessing editor state.
 local diff_context = require("locoreview.diff_context")
-local replies = require("locoreview.replies")
 local M = {}
 
 function M.next_row(rows, current, direction)
@@ -12,17 +11,10 @@ function M.next_row(rows, current, direction)
   return rows[start], #rows > 1
 end
 
-function M.unplaced_label(item)
-  local reply = replies.latest(item)
-  if reply and reply.status == "finished" and (reply.outcome == "addressed" or reply.outcome == "already_fixed") then
-    return "Original code changed"
-  end
-  return "Needs reattachment"
-end
-
 M.labels = { unreviewed = "○ Unreviewed", reviewed = "✓ Reviewed", changed = "↻ Changed since review" }
 M.colors = { reviewed = "DiagnosticOk", changed = "DiagnosticWarn", unreviewed = "LocoReviewSubtle" }
 local kinds = {
+  untracked = { "  ◆ Untracked", "DiagnosticOk" },
   added = { "  ◆ New", "DiagnosticOk" },
   deleted = { "  ✕ Deleted", "DiagnosticError" },
   renamed = { "  Renamed", "DiagnosticInfo" },
@@ -91,7 +83,6 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
     file_rows = {},
     positions = {},
     cards = {},
-    reattachable = {},
     open_rows = {},
     open_count = 0,
     priorities = { high = 0, medium = 0, low = 0 },
@@ -111,7 +102,8 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
   end
   for i, file in ipairs(files) do
     context = { file = file.file, index = i, added = file.stats.added, removed = file.stats.removed }
-    context.old_file, context.kind, context.open, context.high = file.old_file, file.status, 0, 0
+    context.old_file, context.kind, context.open, context.high =
+      file.old_file, file.untracked and "untracked" or file.status, 0, 0
     context.status = statuses and statuses[file.file]
     if context.status == "reviewed" then layout.reviewed = layout.reviewed + 1 end
     local old_text, new_text = {}, {}
@@ -251,7 +243,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       local excerpt = target.anchor and target.anchor.selected[1]
         or (first and contents[first])
         or item.issue:match("[^\n]*")
-      placement = first and "Outside this diff" or M.unplaced_label(item)
+      placement = first and "Outside this diff" or "Outdated"
       if incremental and first and statuses[file] == "reviewed" then placement = "Filtered from this diff" end
       context = { file = file, placement = placement }
       local line = first or item.line
@@ -278,7 +270,6 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
       side = side,
       placement = placement,
     }
-    if not first or not target.anchor then table.insert(layout.reattachable, item) end
   end
   local seen = {}
   for _, entry in pairs(layout.positions) do

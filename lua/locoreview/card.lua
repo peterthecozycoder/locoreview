@@ -5,13 +5,16 @@ local statuses = require("locoreview.ui").statuses
 
 -- Virtual lines ignore 'wrap'. Measure terminal cells so borders also align
 -- for wide characters, and expand tabs before computing the padding.
-function M.append(lines, item, width, assignment, compact, saved)
+function M.append(lines, item, width, assignment, compact, saved, expanded)
   local labels = item.intent and " · " .. intents[item.intent] or ""
   if saved then labels = labels .. " · ✓ Saved" end
   if compact then
     local reply = replies.latest(item)
     local outcome = reply and (" · " .. replies.label(reply)) or ""
-    local summary = reply and reply.summary or item.issue
+    local summary = item.status == "fixed" and item.issue
+      or item.feedback and not item.assigned_to and replies.feedback(item).text
+      or reply and reply.summary
+      or item.issue
     local text = ("  ▸ %s · %s · %s%s%s · %s"):format(
       item.id,
       statuses[item.status],
@@ -78,27 +81,42 @@ function M.append(lines, item, width, assignment, compact, saved)
   else
     body(header .. " · " .. item.severity, "LocoReviewLabel")
   end
-  if item.status == "open" or item.status == "blocked" or item.status == "fixed" then
-    body(item.issue, "LocoReviewCard")
-    if item.requested_change ~= "" then
-      body("Suggested change", "LocoReviewLabel")
-      body(item.requested_change, "LocoReviewCard")
-    end
+  body(item.issue, "LocoReviewCard")
+  if item.requested_change and item.requested_change ~= "" then
+    body("Suggested change", "LocoReviewLabel")
+    body(item.requested_change, "LocoReviewCard")
   end
-  if item.replies then
-    local count = #item.replies
+  local latest = replies.latest(item)
+  if latest and latest.locations or expanded and item.anchor then
     row("", "LocoReviewMuted")
-    if item.replies[count].locations then
-      body(("Original · %s:%d"):format(item.file, item.line), "LocoReviewMuted")
-      if item.anchor then body(table.concat(item.anchor.selected, "\n"), "LocoReviewMuted") end
-      row("", "LocoReviewMuted")
-    end
-    for i, line in ipairs(replies.lines(item.replies[count])) do
-      body(line, i == 1 and "LocoReviewLabel" or "LocoReviewCard")
-    end
-    body("K Thread and actions    P Run changes", "LocoReviewLabel")
-    if item.status == "open" then body("K then H to request changes", "LocoReviewMuted") end
+    body(("Original · %s:%d"):format(item.file, item.line), "LocoReviewMuted")
+    if item.anchor then body(table.concat(item.anchor.selected, "\n"), "LocoReviewMuted") end
   end
+  local history = replies.conversation(item)
+  local last_note = replies.feedback(item)
+  local show_note = last_note and (not item.assigned_to or not latest or last_note.after == latest.uid)
+  local earlier = #history - (latest and 1 or 0) - (show_note and 1 or 0)
+  if earlier > 0 then
+    body(
+      expanded and "▾ Hide earlier replies  Enter"
+        or ("▸ %d earlier %s  Enter"):format(earlier, earlier == 1 and "reply" or "replies"),
+      "LocoReviewMuted"
+    )
+  end
+  for _, message in ipairs(history) do
+    if expanded or message == latest or (show_note and message == last_note) then
+      row("", "LocoReviewMuted")
+      if message.text then
+        body("You", "LocoReviewLabel")
+        body(message.text, "LocoReviewCard")
+      else
+        for i, line in ipairs(replies.lines(message)) do
+          body(line, i == 1 and "LocoReviewLabel" or "LocoReviewCard")
+        end
+      end
+    end
+  end
+  if item.status == "open" then body("r Reply    f Resolve", "LocoReviewMuted") end
   border("╰", "╯")
 end
 

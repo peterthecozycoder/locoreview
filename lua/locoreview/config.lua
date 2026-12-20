@@ -24,78 +24,63 @@ M.defaults = {
     {
       name = "Overengineering",
       intent = "suggestion",
-      issue = "Can we achieve the same behavior with less code?",
-      requested_change = "Simplify the implementation while preserving behavior.",
+      issue = "Can we achieve the same behavior with less code? Simplify the implementation while preserving behavior.",
     },
     {
       name = "Defensive programming",
       intent = "question",
-      issue = "Can this state actually occur given the existing guarantees?",
-      requested_change = "Remove unnecessary guards, checks and fallbacks.",
+      issue = "Can this state actually occur given the existing guarantees? Remove unnecessary guards, checks and fallbacks.",
     },
     {
       name = "Unnecessary abstraction",
       intent = "question",
-      issue = "What complexity does this abstraction remove today?",
-      requested_change = "Inline it if the resulting code is easier to follow.",
+      issue = "What complexity does this abstraction remove today? Inline it if the resulting code is easier to follow.",
     },
     {
       name = "Existing solution",
       intent = "question",
-      issue = "Does the codebase already solve this problem?",
-      requested_change = "Reuse existing helpers or established patterns where applicable.",
+      issue = "Does the codebase already solve this problem? Reuse existing helpers or established patterns where applicable.",
     },
     {
       name = "Scope creep",
       intent = "suggestion",
-      issue = "Is this change required for the requested behavior?",
-      requested_change = "Revert unrelated changes.",
+      issue = "Is this change required for the requested behavior? Revert unrelated changes.",
     },
     {
       name = "Assumed requirement",
       intent = "question",
-      issue = "What requirement or existing behavior justifies this?",
-      requested_change = "Remove speculative behavior unless it's needed.",
+      issue = "What requirement or existing behavior justifies this? Remove speculative behavior unless it's needed.",
     },
     {
       name = "Hidden error",
       intent = "question",
-      issue = "How will the caller know that this operation failed?",
-      requested_change = "Preserve meaningful failure information.",
+      issue = "How will the caller know that this operation failed? Preserve meaningful failure information.",
     },
     {
       name = "Missing test",
       intent = "suggestion",
-      issue = "What test would catch a regression here?",
-      requested_change = "Add a focused test for the observable behavior.",
+      issue = "What test would catch a regression here? Add a focused test for the observable behavior.",
     },
     {
       name = "Brittle test",
       intent = "question",
-      issue = "Would this test survive a refactor that preserves behavior?",
-      requested_change = "Assert observable outcomes instead of implementation details.",
+      issue = "Would this test survive a refactor that preserves behavior? Assert observable outcomes instead of implementation details.",
     },
     {
       name = "Breaking change",
       intent = "question",
-      issue = "How does this affect existing callers?",
-      requested_change = "Check affected usages and preserve compatibility where required.",
+      issue = "How does this affect existing callers? Check affected usages and preserve compatibility where required.",
     },
     {
       name = "Readability",
       intent = "suggestion",
-      issue = "Can we make this easier to understand at a glance?",
-      requested_change = "Improve naming and simplify the control flow.",
+      issue = "Can we make this easier to understand at a glance? Improve naming and simplify the control flow.",
     },
   },
   default_author = nil,
   signs = {
     enabled = true,
     priority = 20,
-  },
-  picker = {
-    enabled = true,
-    backend = "auto",
   },
   diff_only = false,
   ignore_whitespace = "trailing",
@@ -123,14 +108,6 @@ local function notify_error(msg)
 end
 
 local state = util.deepcopy(M.defaults)
-
-local VALID_PICKER_BACKEND = {
-  auto = true,
-  telescope = true,
-  fzf_lua = true,
-  snacks = true,
-  none = true,
-}
 
 function M.normalize(opts)
   opts = opts or {}
@@ -183,18 +160,6 @@ function M.normalize(opts)
       if not template_names[builtin.name] then table.insert(templates, util.deepcopy(builtin)) end
     end
     normalized.comment_templates = vim.list_extend(templates, normalized.comment_templates)
-  end
-
-  if type(normalized.picker) ~= "table" then
-    return nil, string.format("picker must be a table, got: %s", type(normalized.picker))
-  end
-
-  if type(normalized.picker.backend) ~= "string" then
-    return nil, string.format("picker.backend must be a string, got: %s", type(normalized.picker.backend))
-  end
-
-  if not VALID_PICKER_BACKEND[normalized.picker.backend] then
-    return nil, string.format("invalid picker.backend: %s", tostring(normalized.picker.backend))
   end
 
   if type(normalized.agent_models) ~= "table" then return nil, "agent_models must be a table" end

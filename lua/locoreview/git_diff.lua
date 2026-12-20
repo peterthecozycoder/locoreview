@@ -78,8 +78,7 @@ local function flush(files, current, current_hunk, raw_for_hash)
   table.insert(files, current)
 end
 
--- Share the patch format with immutable agent-run comparisons.
-function M.command(whitespace)
+local function command(whitespace)
   local cmd = {
     "git",
     "-c",
@@ -106,7 +105,7 @@ end
 ---@return Locoreview.FileDiff[]? files, string? error
 function M.parse(base_ref, head, whitespace)
   if whitespace == nil then whitespace = require("locoreview.config").get().ignore_whitespace end
-  local cmd = M.command(whitespace)
+  local cmd = command(whitespace)
   head = head or "HEAD"
   table.insert(cmd, base_ref and base_ref .. "..." .. head or head)
   table.insert(cmd, "--")
@@ -114,7 +113,33 @@ function M.parse(base_ref, head, whitespace)
   local raw, err = git.run(cmd)
   if not raw then return nil, err or "git diff failed" end
 
-  return M.parse_lines(raw)
+  local files, detail = M.parse_lines(raw)
+  if base_ref or not files then return files, detail end
+  local root = git.repo_root()
+  local result = vim.system({ "git", "ls-files", "--others", "--exclude-standard", "-z" }, { cwd = root }):wait()
+  if result.code ~= 0 then return nil, result.stderr end
+  local review = require("locoreview.fs").review_file_path(root)
+  local checkout = require("locoreview.checkout")
+  local seen = {}
+  for _, file in ipairs(files) do
+    seen[file.file] = true
+  end
+  for path in result.stdout:gmatch("([^%z]+)%z") do
+    local name = root .. "/" .. path
+    -- A staged deletion takes precedence over a leftover copy at the same path.
+    if not seen[path] and name ~= review and name ~= review .. ".lock" and not path:match("/$") then
+      if path:find("[\r\n]") then return nil, "Review paths cannot contain line breaks" end
+      local target, why, bytes = checkout.working({ root = root }, path)
+      if not target then return nil, why end
+      if target.present then
+        local file = M.between({ path = path, present = false, mode = "000000" }, "", path, target, bytes, whitespace)
+        file.untracked, file.baseline = true, nil
+        file.diff_hash = path .. ":" .. target.mode .. ":" .. target.digest
+        table.insert(files, file)
+      end
+    end
+  end
+  return files
 end
 
 function M.parse_lines(raw)

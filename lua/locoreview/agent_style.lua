@@ -8,7 +8,11 @@ function M.prompt(buf, lines, offset)
   for i, line in ipairs(lines) do
     local row = i + (offset or 0)
     if line:match("^End your final response") then contract = true end
-    if line:match("^Reviewer follow%-up:") or line:match("^Previous attempt for ") then
+    if
+      line:match("^Reviewer reply for ")
+      or line:match("^Reviewer follow%-up:")
+      or line:match("^Previous attempt for ")
+    then
       M.line(buf, row, "LocoReviewHunk")
     elseif line:match("^Active:") then
       M.span(buf, row, 0, #line, "DiagnosticWarn")

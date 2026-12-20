@@ -1,11 +1,12 @@
 -- File checkpoints are local to one checkout, review file and comparison.
 local store = require("locoreview.checkpoint_store")
 local M = { snapshot = store.snapshot }
-local uv = vim.uv
-local fs = require("locoreview.fs")
 local diff = require("locoreview.git_diff")
 local sha = store.digest
-local stale = "Review changed. Press R to refresh."
+local checkout = require("locoreview.checkout")
+local absent, working = checkout.absent, checkout.working
+local stale = "Review changed. Try again."
+M.stale = stale
 
 local function git(ctx, ...)
   local result = vim.system({ "git", "-C", ctx.root, ... }):wait()
@@ -32,44 +33,6 @@ local function comparison(ctx)
   return { head = head, branch = ref and vim.trim(ref) or "detached:" .. head, base = base }
 end
 
-local function absent() return { present = false, kind = "deleted", mode = "000000" } end
-
--- Read the link itself. Reject symlinked ancestors, including paths replaced
--- by a link since the diff was displayed.
-local function working(ctx, path, cached)
-  local name = ctx.root .. "/" .. path
-  local parent = vim.fs.dirname(name)
-  if parent ~= ctx.root then
-    local real, err, code = uv.fs_realpath(parent)
-    if code == "ENOENT" then return absent() end
-    if real ~= parent then return nil, err or "Unsafe review path: " .. path end
-  end
-  local stat, err, code = uv.fs_lstat(name)
-  if code == "ENOENT" then return absent() end
-  if not stat then return nil, err end
-  local link = stat.type == "link"
-  if not link and stat.type ~= "file" then return nil, "Unsupported review target: " .. path end
-  local stamp = { stat.dev, stat.ino, stat.size, stat.mode, stat.mtime, stat.ctime }
-  if cached and vim.deep_equal(stamp, cached.stamp) then return cached end
-  local bytes
-  if link then
-    bytes = uv.fs_readlink(name)
-  else
-    bytes = fs.read(name)
-  end
-  if not bytes then return nil, "Cannot read " .. path end
-  return {
-    stamp = stamp,
-    present = true,
-    kind = stat.type,
-    mode = link and "120000" or (bit.band(stat.mode, 64) ~= 0 and "100755" or "100644"),
-    digest = sha(bytes),
-    line_count = not bytes:find("%z") and vim.fn.count(bytes, "\n") + (bytes:match("[^\n]$") and 1 or 0) or nil,
-  },
-    nil,
-    bytes
-end
-
 -- Read immutable identities in batches. Read blobs on demand for marking or expanding context.
 local function committed(view, files)
   local targets = {}
@@ -93,8 +56,7 @@ local function committed(view, files)
   return targets
 end
 
--- Only tracked targets count. A staged deletion can leave an untracked
--- copy on disk, even after the deletion is committed.
+-- Keep index membership distinct from new working tree files.
 local function tracked_paths(ctx, paths)
   local tracked = {}
   for first = 1, #paths, 128 do
@@ -111,11 +73,20 @@ end
 
 local function checkout_target(ctx, file, cached, tracked)
   if not tracked then
+    -- Revalidate index and ignore rules before marking. During capture
+    -- the full untracked listing already came from the pinned diff.
+    if file.untracked then
+      local out, err =
+        git(ctx, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", file.file)
+      if not out then return nil, err end
+      if out ~= file.file .. "\0" then return absent() end
+      return working(ctx, file.file, cached)
+    end
     local err
     tracked, err = tracked_paths(ctx, { file.file })
     if not tracked then return nil, err end
   end
-  if not tracked[file.file] then return absent() end
+  if not file.untracked and not tracked[file.file] then return absent() end
   return working(ctx, file.file, cached)
 end
 
@@ -132,7 +103,8 @@ local function target_bytes(view, file, tracked)
     if not target.present then return "" end
     return git(view.ctx, "cat-file", "blob", target.oid)
   end
-  local current, err, bytes = checkout_target(view.ctx, file, nil, tracked)
+  local current, err, bytes =
+    checkout_target(view.ctx, { file = file.file, untracked = target.untracked }, nil, tracked)
   if not current or not matches(current, target) then return nil, err or stale end
   return bytes or ""
 end
@@ -303,6 +275,7 @@ function M.capture(ctx, previous, whitespace)
       local path = file.file
       view.targets[path], err = checkout_target(ctx, file, cache[path], view.tracked)
       if not view.targets[path] then return files, err end
+      view.targets[path].untracked = file.untracked
     end
     if #files > 0 then
       local check = diff.parse(nil, rev.head, whitespace)
@@ -357,7 +330,10 @@ function M.incremental(view)
         view.extra = view.extra + 1
       end
     end
-    if patch then table.insert(files, patch) end
+    if patch then
+      patch.untracked = file.untracked
+      table.insert(files, patch)
+    end
   end
   return files
 end

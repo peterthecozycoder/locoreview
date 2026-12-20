@@ -34,6 +34,11 @@ function M.review_file_path(root)
   return root .. "/" .. review_file
 end
 
+function M.stamp(path)
+  local stat = vim.uv.fs_stat(path)
+  return stat and table.concat({ stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec }, "/") or ""
+end
+
 function M.exists(path)
   local file = io.open(path or "", "r")
   if file then

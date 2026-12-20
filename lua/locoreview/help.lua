@@ -1,34 +1,15 @@
 local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace("locoreview.commands")
-local names = {
-  ["<C-p>"] = "Ctrl-P",
-  ["<Tab>"] = "Tab",
-  ["<S-Tab>"] = "Shift-Tab",
-  ["<C-g>"] = "Ctrl-G",
-  ["<C-s>"] = "Ctrl-S",
-  ["<C-t>"] = "Ctrl-T",
-  ["<C-c>"] = "Ctrl-C",
-  ["<CR>"] = "Enter",
-  ["<Esc>"] = "Esc",
-}
-
--- Build the reference from the same keys and descriptions used by the view.
-function M.attach(owner, title, builtins, host)
-  -- A short pane can use the whole parent window for its help panel.
-  host = host or owner
-  local pages = type(builtins) == "function" and builtins
-  local shortcuts = not pages and builtins or {}
+-- The main review owns the only shortcut reference.
+function M.attach(owner, title, pages)
+  local shortcuts = {}
   local owner_buf = api.nvim_win_get_buf(owner)
   local panel
 
-  local function map(key, callback, desc, modes)
-    vim.keymap.set(modes or "n", key, callback, { buffer = owner_buf, silent = true, desc = desc })
-    if pages then
-      shortcuts[key] = desc
-    else
-      table.insert(shortcuts, { names[key] or key, desc })
-    end
+  local function map(key, callback, desc)
+    vim.keymap.set("n", key, callback, { buffer = owner_buf, silent = true, desc = desc })
+    shortcuts[key] = desc
   end
 
   local function toggle()
@@ -42,8 +23,8 @@ function M.attach(owner, title, builtins, host)
     vim.bo[buf].bufhidden = "wipe"
     local all = false
     local function layout()
-      local entries = pages and pages(shortcuts, all) or shortcuts
-      local available = math.max(1, api.nvim_win_get_width(host) - 2)
+      local entries = pages(shortcuts, all)
+      local available = math.max(1, api.nvim_win_get_width(owner) - 2)
       local measure = vim.fn.strdisplaywidth
       local key_width = 0
       for _, entry in ipairs(entries) do
@@ -89,18 +70,18 @@ function M.attach(owner, title, builtins, host)
       for _, line in ipairs(lines) do
         screen_rows = screen_rows + math.ceil(measure(line) / width)
       end
-      local parent_height = api.nvim_win_get_height(host) - vim.fn.getwininfo(host)[1].winbar
+      local parent_height = api.nvim_win_get_height(owner) - vim.fn.getwininfo(owner)[1].winbar
       local height = math.max(1, math.min(screen_rows, parent_height - 2))
-      local heading = type(title) == "function" and title() or title
+      local heading = title()
       local footer = " ? / Esc Close "
-      if pages then footer = (all and " Tab Essentials ·" or " Tab All commands ·") .. footer end
+      footer = (all and " Tab Essentials ·" or " Tab All commands ·") .. footer
       if screen_rows > height and measure(footer) + 13 <= available then
         footer = " j/k Scroll ·" .. footer
         width = math.max(width, measure(footer))
       end
       local cfg = {
         relative = "win",
-        win = host,
+        win = owner,
         anchor = "SW",
         row = parent_height,
         col = math.floor((available - width) / 2),
@@ -129,15 +110,11 @@ function M.attach(owner, title, builtins, host)
     local win = panel
     vim.wo[win].wrap = true
     vim.wo[win].linebreak = true
-    if pages then
-      vim.keymap.set("n", "<Tab>", function()
-        all = not all
-        api.nvim_win_set_config(win, layout())
-        api.nvim_win_set_cursor(win, { 1, 0 })
-      end, { buffer = buf, silent = true })
-    else
-      vim.keymap.set("n", "<Tab>", "<Nop>", { buffer = buf, silent = true })
-    end
+    vim.keymap.set("n", "<Tab>", function()
+      all = not all
+      api.nvim_win_set_config(win, layout())
+      api.nvim_win_set_cursor(win, { 1, 0 })
+    end, { buffer = buf, silent = true })
     for _, key in ipairs({ "j", "k" }) do
       vim.keymap.set("n", key, "g" .. key, { buffer = buf, silent = true })
     end

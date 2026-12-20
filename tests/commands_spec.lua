@@ -22,31 +22,39 @@ describe("review commands", function()
       if name:match("^Review") then table.insert(names, name) end
     end
     table.sort(names)
-    assert.are.same(
-      { "ReviewAdd", "ReviewAgents", "ReviewList", "ReviewPR", "ReviewShow", "ReviewSinceLast", "ReviewToggleSigns" },
-      names
-    )
+    assert.are.same({
+      "ReviewAdd",
+      "ReviewAgents",
+      "ReviewList",
+      "ReviewPR",
+      "ReviewQuickfix",
+      "ReviewShow",
+      "ReviewSinceLast",
+      "ReviewToggleSigns",
+    }, names)
   end)
-  it("closes the standalone popup and its poller with its owner without creating review data", function()
-    vim.cmd("split")
-    local owner = vim.api.nvim_get_current_win()
-    local timers = {}
-    for _, timer in ipairs(vim.fn.timer_info()) do
-      timers[timer.id] = true
-    end
-    vim.cmd("ReviewAgents")
-    local popup = vim.api.nvim_get_current_win()
-    assert.is_false(require("locoreview.pr_view").is_open())
-    assert.are.equal(0, vim.fn.filereadable(path))
-    local poll
-    for _, timer in ipairs(vim.fn.timer_info()) do
-      if not timers[timer.id] and timer.time == 750 then poll = timer.id end
-    end
-    assert.is_number(poll)
-    vim.api.nvim_win_close(owner, true)
-    assert.is_false(vim.api.nvim_win_is_valid(popup))
-    assert.are.same({}, vim.fn.timer_info(poll))
-  end)
+  for _, command in ipairs({ "ReviewAgents", "ReviewList" }) do
+    it("closes " .. command .. " and its poller with the owner without creating review data", function()
+      vim.cmd("split")
+      local owner = vim.api.nvim_get_current_win()
+      local timers = {}
+      for _, timer in ipairs(vim.fn.timer_info()) do
+        timers[timer.id] = true
+      end
+      vim.cmd(command)
+      local popup = vim.api.nvim_get_current_win()
+      assert.is_false(require("locoreview.pr_view").is_open())
+      assert.are.equal(0, vim.fn.filereadable(path))
+      local poll
+      for _, timer in ipairs(vim.fn.timer_info()) do
+        if not timers[timer.id] and timer.time == 750 then poll = timer.id end
+      end
+      assert.is_number(poll)
+      vim.api.nvim_win_close(owner, true)
+      assert.is_false(vim.api.nvim_win_is_valid(popup))
+      assert.are.same({}, vim.fn.timer_info(poll))
+    end)
+  end
   it("adds a comment on the current line", function()
     vim.cmd("ReviewAdd")
     vim.api.nvim_buf_set_lines(0, 0, 1, false, { "A comment" })
@@ -78,7 +86,7 @@ describe("review commands", function()
   end)
   it("opens an empty list without creating a review file", function()
     vim.cmd("ReviewList")
-    assert.matches("No open comments", vim.api.nvim_buf_get_lines(0, 0, 1, false)[1])
+    assert.matches("No matching comments", vim.api.nvim_get_current_line())
     assert.is_false(require("locoreview.fs").exists(path))
   end)
   it("leaves unrelated quickfix entries alone when saving", function()

@@ -55,6 +55,7 @@ local function is_severity(value) return type(value) == "string" and M.SEVERITY[
 ---@field author? string
 ---@field assigned_to? string
 ---@field replies? table[]
+---@field feedback? table[]
 ---@field created_at string
 ---@field updated_at string
 
@@ -118,6 +119,7 @@ function M.new_item(fields)
     author = fields.author,
     thread = fields.thread,
     replies = fields.replies,
+    feedback = fields.feedback,
     assigned_to = fields.assigned_to ~= "" and fields.assigned_to or nil,
     created_at = created_at,
     updated_at = updated_at,

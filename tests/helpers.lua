@@ -34,4 +34,9 @@ function M.git(...)
   return result.stdout
 end
 
+function M.cards()
+  local ns = vim.api.nvim_get_namespaces()["locoreview.pr.cards"]
+  return vim.inspect(vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, { details = true }))
+end
+
 return M
