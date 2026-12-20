@@ -54,14 +54,8 @@ function M.tab(ctx, get_items, initial)
         priorities[item.severity] = priorities[item.severity] + 1
       end
     end
-    part(("  %d comment%s   "):format(#items, #items == 1 and "" or "s"), "LocoReviewStrong")
-    if width >= 48 then
-      for _, level in ipairs({ "high", "medium", "low" }) do
-        part("  ")
-        part(" " .. priorities[level] .. " " .. level .. " ", "LocoReview" .. level:gsub("^%l", string.upper))
-      end
-    end
-    return "Comments · " .. count .. " open",
+    return (" %d comment%s · %d open "):format(#items, #items == 1 and "" or "s", count),
+      priorities,
       nil,
       function(filter, query, row)
         local resolve = anchor.review_resolver(ctx.base, false)
@@ -103,7 +97,7 @@ function M.tab(ctx, get_items, initial)
   return {
     name = "comments",
     filters = { "Open", "All" },
-    initial = initial,
+    key = initial,
     filter = (progress.read(ctx, "filter") or {}).all and 2 or 1,
     on_filter = function(index) progress.write(ctx, "filter", { all = index == 2 }) end,
     content = content,

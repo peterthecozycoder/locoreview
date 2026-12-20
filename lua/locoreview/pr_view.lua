@@ -653,7 +653,7 @@ local function show_list(index)
   if fs.stamp(state.review_file) ~= state.review_stamp and not M.refresh() then return end
   if state.list_win and vim.api.nvim_win_is_valid(state.list_win) then
     vim.api.nvim_set_current_win(state.list_win)
-    return state.select_tab(index)
+    return state.render_list(index)
   end
   local owner = state.win
   local files = require("locoreview.file_view").tab(
@@ -677,11 +677,10 @@ local function show_list(index)
   local entry = state.layout.positions[focused()]
   local comments = require("locoreview.comment_view").tab(
     state.ctx,
-    function() return state.items end,
+    function() return state.all_items end,
     entry and (entry.item.thread or entry.item.id)
   )
-  state.list_win, state.render_list, state.select_tab =
-    require("locoreview.list").open(owner, { files, comments }, index)
+  state.list_win, state.render_list = require("locoreview.list").open(owner, { files, comments }, index)
 end
 
 function M.show_files() show_list(1) end
@@ -918,12 +917,40 @@ function M.jump_to_comment(ctx, item, close)
     return
   end
   local entry = state.layout.positions[item.id]
+  -- Source and run history can explicitly request a thread older than the diff.
+  if not entry and item.commit then
+    state.revealed = item.thread or item.id
+    if not M.refresh() then return end
+    entry = state.layout.positions[item.id]
+  end
   if not entry or item.thread and item.thread ~= entry.item.thread then
     return ui.notify("This comment is no longer available.")
   end
   if close then close() end
   vim.api.nvim_set_current_win(state.win)
   focus_entry(entry)
+end
+
+-- Reuse ancestry checks across threads and redraws of the same comparison.
+local function comment_filter(rev)
+  local cutoff
+  local older = {}
+  return function(item)
+    local commit = item.commit
+    if not commit or commit == rev.head or (item.thread or item.id) == state.revealed then return true end
+    if not rev.base then
+      cutoff = rev.head
+    elseif not cutoff then
+      local base = git.run({ "git", "merge-base", rev.base, rev.head })
+      cutoff = base and base[1]
+    end
+    -- A comment on uncommitted work records the commit it started from.
+    if not cutoff or vim.startswith(cutoff, commit) then return true end
+    if older[commit] == nil then
+      older[commit] = git.run({ "git", "merge-base", "--is-ancestor", commit, cutoff }) ~= nil
+    end
+    return not older[commit]
+  end
 end
 
 function M.refresh(items, incremental)
@@ -976,9 +1003,13 @@ function M.refresh(items, incremental)
       and not changed_context
       and vim.api.nvim_win_call(state.win, unfolded_files)
     or nil
+  if changed_context or not review or not state.review or not vim.deep_equal(state.review.rev, review.rev) then
+    state.include_comment = comment_filter(review and review.rev or { head = git.head(), base = ctx.base })
+  end
   state.review, state.needs_refresh, state.filter = review, false, whitespace
   if changed_context then
     saved = nil
+    state.revealed = nil
     for _, key in ipairs({ "handoff_win", "runs_win", "list_win" }) do
       if state[key] and vim.api.nvim_win_is_valid(state[key]) then vim.api.nvim_win_close(state[key], true) end
     end
@@ -990,6 +1021,9 @@ function M.refresh(items, incremental)
   state.active, state.frame = {}, 1
   local prior = not switching and not changed_context and state.expansions or {}
   state.expansions = diff_context.prepare(review, prior)
+  -- The Comments tab also browses threads outside this comparison.
+  state.all_items = items
+  items = vim.tbl_filter(state.include_comment, items)
   state.incremental, state.items = incremental, items
   local resolve, positions = anchor.review_resolver(state.base, false), {}
   state.read_legacy = anchor.reader(state.base)
@@ -1039,6 +1073,7 @@ end
 function M.open(base, incremental)
   local existing, previous_base = M.is_open(), state.base
   if existing then
+    state.revealed = nil
     state.base = base or nil
     vim.api.nvim_set_current_win(state.win)
   else

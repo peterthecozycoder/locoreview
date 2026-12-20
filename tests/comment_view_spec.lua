@@ -68,6 +68,25 @@ describe("review lists", function()
     press("q")
   end)
 
+  it("can find a resolved thread from an earlier commit in the Comments tab", function()
+    assert(store.add(ctx.review_file, {
+      file = "work.txt",
+      line = 1,
+      issue = "Earlier feedback",
+      severity = "low",
+      status = "fixed",
+      commit = require("locoreview.git").head(),
+    }))
+    helpers.git("commit", "-qam", "include reviewed work")
+    pr.open()
+    press("F")
+    press("<Tab>")
+    assert.is_nil(fixture.lines():find("Earlier feedback"))
+    press("f")
+    assert.matches("Earlier feedback", fixture.lines())
+    press("q")
+  end)
+
   it("shows one row per thread, filters, and focuses the selected stacked card in the same comparison", function()
     assert(
       store.mutate(

@@ -11,7 +11,7 @@ Start Neovim inside your Git repository. For this walkthrough, use a tracked fil
 1. Run `:ReviewPR`. Press `F`, move to the file you changed with `j` or `k` and press **Enter**.
 2. Press `]c` to reach a hunk. Move to a changed line and press `c`.
 3. Write a comment. Press **Tab** to change its priority and **Ctrl-S** to save.
-4. Press `L` and **Enter** to jump back to that comment in the diff.
+4. Press `F`, **Tab**, then **Enter** to jump back to that comment in the diff.
 5. Press `m` to mark the file reviewed. Use `]u` to find the next file needing review or `q` to close the diff.
 
 Your comment stays open after you mark the file reviewed. Use `:ReviewList` to find it again. When the issue is fixed, press `f` on the comment to resolve it.
@@ -31,6 +31,10 @@ Keys are case-sensitive. Type `gr` as `g` then `r`. In pairs such as `[f` and `]
 
 Replace `origin/main` with your base branch. A branch comparison ends at `HEAD`. Plain `:ReviewPR` includes staged and unstaged edits and non-ignored untracked files, excluding the untracked review file and its lock. New files appear as **Untracked** until staged. A staged deletion takes precedence over a leftover copy at the same path.
 
+The diff hides comments created before its starting commit. For `:ReviewPR` that’s `HEAD`. For a branch comparison it’s the merge base. Comments made at the starting commit stay visible, including comments on uncommitted edits. After committing, use `:ReviewPR HEAD~1` to include comments from the previous commit.
+
+To browse the full history, run `:ReviewList` from a source file. Press **Enter** to reveal an older thread in the review. Opening `:ReviewPR` again restores the normal filter. Comments without a saved commit stay visible.
+
 ## Move through a diff
 
 ![Diff help showing navigation pairs and the Tab shortcut for all commands](screenshots/help.png)
@@ -39,7 +43,7 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 
 | Key | What happens |
 | --- | --- |
-| `F` | Open the [review overview](#review-overview) and jump to a file, including binary files. |
+| `F` | Open the [review overview](#review-overview) to browse files and comments. |
 | `[f` / `]f` | Jump to the previous or next file header. From inside a patch, `[f` first lands on that file's header. |
 | `[u` / `]u` | Skip reviewed files and visit the previous or next **Unreviewed** or **Changed since review** file. |
 | `[c` / `]c` | Jump between hunks, even after expanding the lines between them. |
@@ -64,12 +68,14 @@ In **Exact**, two lines can look identical when only the line endings changed. L
 
 The top bar shows your comparison, current file and its line changes on the left. The right side shows open comments, high-priority issues, shortcuts and review progress as space allows. In narrow splits, the bar shortens long paths from the left.
 
-Press `F` or click the progress meter to open Files. The list starts on **All**, with the current file selected when available. In **Since last review**, the list and line counts reflect the smaller diff. Click the open or high-priority count to open [Comments](#in-the-comment-browser), including threads outside the listed files.
+Press `F` or click the progress meter to open **Files**. **Tab** switches between **Files** and **Comments**. Each tab keeps its own search and cursor position until you close the window.
+
+The file list starts on **All**, with the current file selected when available. In **Since last review**, the list and line counts reflect the smaller diff. Click the open or high-priority count to open [Comments](#in-the-comment-browser), including threads outside the listed files.
 
 ![Review overview with remaining files, open priorities and review filters](screenshots/files.png)
 
-- **Tab** cycles between **All**, **Needs review** and **Open comments**. A reviewed file can still have open comments.
-- `/` filters by a case-insensitive substring of the full path. Submit an empty path to clear the filter. Path and tab filters work together. The totals at the top still describe the whole comparison.
+- `f` cycles between **All**, **Needs review** and **Open comments**. A reviewed file can still have open comments.
+- `/` filters by a case-insensitive substring of the full path. Submit an empty path to clear the filter. Path and status filters work together. The totals at the top still describe the whole comparison.
 - Use `j` and `k` to move and **Enter** to jump. Press `q` or **Esc** to return without moving.
 
 ### Track your progress
@@ -112,7 +118,7 @@ Resolving a thread replaces its card with a green check and a count. Pause on th
 | --- | --- |
 | `c` | Add a comment at the cursor. On a private snapshot, choose a nearby current line instead. |
 | **Enter** | Expand or collapse earlier replies on the selected comment. |
-| `L` | Browse comments across the repository. The browser remembers its Open or All filter. |
+| `F` then **Tab** | Browse comments across the repository. The browser remembers its Open or All filter. |
 | `e` | Edit a comment. |
 | `f` | Resolve an open comment or reopen a closed one. |
 | `d` | Delete a comment and its replies after confirmation. |
@@ -158,7 +164,9 @@ If a save fails, the draft stays open. If someone else edited the same comment, 
 
 ### In the comment browser
 
-Press `L` in the diff or run `:ReviewList`. Like Files, Comments uses `j` and `k` to move, **Tab** to change the filter, `/` to search and `q` or **Esc** to close. The browser remembers your **Open** or **All** filter. Submit an empty search to clear it.
+In the diff, press `F` then **Tab** or run `:ReviewList` to open **Comments**. Press `f` to switch between **Open** and **All**. The browser remembers your choice. From a source file, `:ReviewList` opens only **Comments**, with **Tab** to change the filter.
+
+Use `j` and `k` to move, `/` to search and `q` or **Esc** to close. Submit an empty search to clear it.
 
 ![Comments showing priority, file, line and a short preview](screenshots/comments.png)
 
@@ -174,7 +182,7 @@ Press `H` or click **H Handoff** in the diff to open the checklist. The top pane
 
 ![Agent handoff with RV-0001 selected and the reviewer’s test request in the prompt preview](screenshots/handoff.png)
 
-**What appears in handoff?** The checklist groups outstanding work by file. New requests, reviewer replies, edits to the request, reopened threads and failed attempts start checked, including those outside visible hunks. Closed threads, active assignments and replies awaiting your review stay out of the checklist. Use `L` to find any comment.
+**What appears in handoff?** The checklist groups outstanding work by file. New requests, reviewer replies, edits to the request, reopened threads and failed attempts start checked, including those outside visible hunks. Closed threads, active assignments and replies awaiting your review stay out of the checklist. Use `F` then **Tab** in the diff to find any comment.
 
 **For another pass**, press `r` on the thread and save your feedback with **Ctrl-S**. Later, press `H` in the diff. The prompt includes feedback for each selected ID and the latest agent attempt. Agents can look up earlier decisions in the review file and local run records, even in a fresh session.
 
@@ -332,7 +340,7 @@ The review file contains comments, code excerpts, handoff instructions and agent
 | What you see | What to try |
 | --- | --- |
 | No changes in the diff | Press `W` to check for hidden whitespace changes. Save the file and check `git status`. Check whether Git ignores the file or the change is already committed. For committed work, supply a base branch. |
-| A comment disappeared after resolution | Pause on the check mark or use `L` and **Tab** to show **All**. |
+| A comment disappeared after resolution | Pause on the check mark or press `F` then **Tab** and use `f` to select **All**. |
 | **Outdated** | Press **Enter** for earlier replies, `r` to reply or `f` to resolve. |
 | A transcript is unavailable | Check the run history in the original checkout. Saved replies remain in the review. |
 | Copy fails during handoff | Check Neovim's clipboard provider with `:checkhealth` or see `:help clipboard`. |

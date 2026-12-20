@@ -18,22 +18,19 @@ function M.tab(owner, get_layout, incremental, jump, mark)
       if file.status ~= "reviewed" then remaining = remaining + 1 end
       added, removed = added + file.added, removed + file.removed
     end
-    part(("  %d %s   "):format(#layout.files, #layout.files == 1 and "file" or "files"), "LocoReviewStrong")
-    part("+" .. added, "LocoReviewAddCount")
-    part("  -" .. removed, "LocoReviewDeleteCount")
-    part("    " .. layout.open_count .. " open", "LocoReviewStrong")
-    if width >= 61 then
-      for _, level in ipairs({ "high", "medium", "low" }) do
-        part("  ")
-        part(" " .. layout.priorities[level] .. " " .. level .. " ", "LocoReview" .. level:gsub("^%l", string.upper))
-      end
-    end
-    local title = incremental and "Since last review" or "Files"
-    if layout.files[1] and layout.contexts[layout.files[1]].status then
-      title = title .. " · " .. remaining .. " left"
-    end
+    local title = incremental and " Since last review · " or " "
+    title = title .. #layout.files .. (#layout.files == 1 and " file" or " files")
+    local left = ""
+    if layout.files[1] and layout.contexts[layout.files[1]].status then left = " · " .. remaining .. " left" end
+    local totals = {
+      { title },
+      { "  +" .. added, "LocoReviewAddCount" },
+      { "  -" .. removed, "LocoReviewDeleteCount" },
+      { left .. " · " .. layout.open_count .. " open " },
+    }
     local note = outside > 0 and (outside .. " open outside file list") or nil
-    return title,
+    return totals,
+      layout.priorities,
       note,
       function(filter, query, row)
         for _, header in ipairs(layout.files) do
@@ -68,7 +65,7 @@ function M.tab(owner, get_layout, incremental, jump, mark)
     filters = filters,
     content = content,
     mark = mark,
-    initial = get_layout().contexts[api.nvim_win_get_cursor(owner)[1]].file,
+    key = get_layout().contexts[api.nvim_win_get_cursor(owner)[1]].file,
     jump = function(file, close)
       close()
       jump(file)

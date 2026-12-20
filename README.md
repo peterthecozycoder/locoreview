@@ -47,12 +47,12 @@ change, again to ignore all whitespace, and once more to return to the default.
 
 ### Find a file
 
-Press `F` or click review progress in the top bar to browse changed files.
-Click an open or high-priority count to browse comments.
+Press `F` to open **Files**. **Tab** switches between **Files** and **Comments**.
+You can also click review progress or a comment count in the top bar to open that tab.
 
 ![File overview with seven changed files, two reviewed files and two open comments on query.lua](doc/screenshots/files.png)
 
-- **Tab** cycles through **All**, **Needs review** and **Open comments**.
+- `f` cycles through **All**, **Needs review** and **Open comments**.
 - `/` filters by part of the full path. Submit an empty filter to clear it.
 - `m` marks the selected file reviewed. Press it again to unmark the file.
 - `j` and `k` move through the list. **Enter** jumps to the file. `q` or **Esc** closes the list.
@@ -122,9 +122,12 @@ the full diff, find the file with `F`, and press `m` on its header.
 
 ## Browse comments
 
-Press `L` in the diff or run `:ReviewList`. **Tab** switches between **Open**
-and **All**. Use `/` to search and **Enter** to jump to the selected comment
-in the review, even when several comments share a line.
+In the diff, press `F` then **Tab** for **Comments**. Press `f` to switch between
+**Open** and **All**. Use `/` to search and **Enter** to jump to the selected
+comment, even when several comments share a line.
+
+From a source file, `:ReviewList` opens comments directly. **Tab** switches
+between **Open** and **All** there.
 
 ![Comments with priority, location and a short preview](doc/screenshots/comments.png)
 

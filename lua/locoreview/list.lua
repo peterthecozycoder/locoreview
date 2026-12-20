@@ -9,7 +9,7 @@ function M.open(owner, tabs, active, on_close)
   local group = api.nvim_create_augroup("locoreview_list_" .. buf, {})
   panel.setup(group)
   local win, visible
-  local options = tabs[active]
+  local options
   local combined = #tabs > 1
   local function map(key, fn) vim.keymap.set("n", key, fn, { buffer = buf, silent = true }) end
   local function close()
@@ -18,15 +18,25 @@ function M.open(owner, tabs, active, on_close)
   local function selected()
     if win then return visible[api.nvim_win_get_cursor(win)[1]] end
   end
-  local function render(index)
+  local function render(tab_index)
     if win then
       if not api.nvim_win_is_valid(win) then return end
       local current = selected()
-      options.initial = current and current.key
+      options.key = current and current.key
       options.row = api.nvim_win_get_cursor(win)[1]
     end
-    if index then
-      active, options = index, tabs[index]
+    if tab_index then
+      if options and options.mark then vim.keymap.del("n", "m", { buffer = buf }) end
+      active, options = tab_index, tabs[tab_index]
+      if options.mark then
+        map("m", function()
+          local item = selected()
+          if item then
+            options.mark(item.value)
+            render()
+          end
+        end)
+      end
     end
     local filter, query = options.filter or 1, options.query or ""
     local width = panel.preview_width(vim.o.columns, 6)
@@ -40,17 +50,21 @@ function M.open(owner, tabs, active, on_close)
     local function row(id, value)
       table.insert(lines, "")
       visible[#lines] = { key = id, value = value }
-      if options.initial == id then target = #lines end
+      if options.key == id then target = #lines end
     end
-    if combined then
-      for _, tab in ipairs(tabs) do
-        part(
-          "  " .. tab.name:gsub("^%l", string.upper) .. " ",
-          tab == options and "LocoReviewBarMode" or "LocoReviewSubtle"
-        )
-      end
+    for _, tab in ipairs(tabs) do
+      part(
+        "  " .. tab.name:gsub("^%l", string.upper) .. " ",
+        tab == options and "LocoReviewBarMode" or "LocoReviewSubtle"
+      )
     end
-    local title, note, draw = options.content(width, part)
+    local title, priorities, note, draw = options.content(width, part)
+    for _, level in ipairs({ "high", "medium", "low" }) do
+      local badge = " " .. priorities[level] .. " " .. level .. " "
+      if #lines[1] + 2 + #badge > width then break end
+      part("  ")
+      part(badge, "LocoReview" .. level:gsub("^%l", string.upper))
+    end
     table.insert(lines, "")
     if combined then
       part("  f", "LocoReviewAction")
@@ -73,7 +87,7 @@ function M.open(owner, tabs, active, on_close)
       relative = "editor",
       style = "minimal",
       border = "rounded",
-      title = " " .. title .. " ",
+      title = title,
       footer = panel.footer(hints),
       footer_pos = "center",
       width = width,
@@ -98,21 +112,8 @@ function M.open(owner, tabs, active, on_close)
     end
     api.nvim_win_set_cursor(win, { target or math.max(3, math.min(options.row or 3, #lines)), 0 })
   end
-  local function select_tab(index)
-    if options.mark and win then vim.keymap.del("n", "m", { buffer = buf }) end
-    render(index)
-    if options.mark then
-      map("m", function()
-        local item = selected()
-        if item then
-          options.mark(item.value)
-          render()
-        end
-      end)
-    end
-  end
-  select_tab(active)
-  if combined then map("<Tab>", function() select_tab(active % #tabs + 1) end) end
+  render(active)
+  if combined then map("<Tab>", function() render(active % #tabs + 1) end) end
   map(combined and "f" or "<Tab>", function()
     options.filter = (options.filter or 1) % #options.filters + 1
     if options.on_filter then options.on_filter(options.filter) end
@@ -147,7 +148,7 @@ function M.open(owner, tabs, active, on_close)
     end,
   })
   api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, once = true, callback = cleanup })
-  return win, render, select_tab
+  return win, render
 end
 
 return M
