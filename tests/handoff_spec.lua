@@ -16,6 +16,31 @@ describe("agent handoff", function()
   before_each(function() ctx = fixture.start() end)
   after_each(fixture.stop)
 
+  it("keeps a history jump out of the checklist and prompt until the comparison includes it", function()
+    local _, earlier = store.add(ctx.review_file, {
+      file = "work.txt",
+      line = 1,
+      issue = "Earlier request",
+      severity = "low",
+      status = "open",
+      commit = require("locoreview.git").head(),
+    })
+    require("tests.helpers").git("commit", "-qam", "include reviewed work")
+    pr.jump_to_comment(ctx, earlier)
+    assert.matches(earlier.id, lines(), 1, true)
+    press("H")
+    assert.matches("work.txt%s+2 / 2", lines())
+    assert.is_nil(lines():find(earlier.id, 1, true))
+    press("<Tab>")
+    assert.is_nil(lines():find(earlier.id, 1, true))
+    press("q")
+    pr.open("HEAD~1")
+    press("H")
+    assert.matches("[x] " .. earlier.id, lines(), 1, true)
+    press("<Tab>")
+    assert.matches(earlier.id, lines(), 1, true)
+  end)
+
   it("uses a larger window for both the checklist and prompt preview", function()
     local issue = string.rep("review this ", 9) .. "change"
     assert(store.mutate(ctx.review_file, ids[1], store.update, { issue = issue }))

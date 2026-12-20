@@ -31,9 +31,9 @@ Keys are case-sensitive. Type `gr` as `g` then `r`. In pairs such as `[f` and `]
 
 Replace `origin/main` with your base branch. A branch comparison ends at `HEAD`. Plain `:ReviewPR` includes staged and unstaged edits and non-ignored untracked files, excluding the untracked review file and its lock. New files appear as **Untracked** until staged. A staged deletion takes precedence over a leftover copy at the same path.
 
-The diff hides comments created before its starting commit. For `:ReviewPR` that’s `HEAD`. For a branch comparison it’s the merge base. Comments made at the starting commit stay visible, including comments on uncommitted edits. After committing, use `:ReviewPR HEAD~1` to include comments from the previous commit.
+The diff, **Comments** tab and **Handoff** checklist hide comments created before the comparison’s starting commit. For `:ReviewPR` that’s `HEAD`. For a branch comparison it’s the merge base. Comments made at the starting commit stay visible, including comments on uncommitted edits. After committing, use `:ReviewPR HEAD~1` to include comments from the previous commit.
 
-To browse the full history, run `:ReviewList` from a source file. Press **Enter** to reveal an older thread in the review. Opening `:ReviewPR` again restores the normal filter. Comments without a saved commit stay visible.
+To browse the full history, run `:ReviewList` from a source file. Press **Enter** to reveal an older thread in the diff. This leaves the **Comments** tab and **Handoff** checklist unchanged. Opening `:ReviewPR` again restores the normal filter. Comments without a saved commit stay visible.
 
 ## Move through a diff
 
@@ -182,7 +182,7 @@ Press `H` or click **H Handoff** in the diff to open the checklist. The top pane
 
 ![Agent handoff with RV-0001 selected and the reviewer’s test request in the prompt preview](screenshots/handoff.png)
 
-**What appears in handoff?** The checklist groups outstanding work by file. New requests, reviewer replies, edits to the request, reopened threads and failed attempts start checked, including those outside visible hunks. Closed threads, active assignments and replies awaiting your review stay out of the checklist. Use `F` then **Tab** in the diff to find any comment.
+**What appears in handoff?** The checklist groups outstanding work in the current comparison by file. New requests, reviewer replies, edits to the request, reopened threads and failed attempts start checked, including those outside visible hunks. Closed threads, active assignments and replies awaiting your review stay out of the checklist. To hand off an older thread, open `:ReviewPR` with an earlier base.
 
 **For another pass**, press `r` on the thread and save your feedback with **Ctrl-S**. Later, press `H` in the diff. The prompt includes feedback for each selected ID and the latest agent attempt. Agents can look up earlier decisions in the review file and local run records, even in a fresh session.
 

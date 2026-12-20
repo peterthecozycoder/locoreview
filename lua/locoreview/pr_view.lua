@@ -677,7 +677,7 @@ local function show_list(index)
   local entry = state.layout.positions[focused()]
   local comments = require("locoreview.comment_view").tab(
     state.ctx,
-    function() return state.all_items end,
+    function() return vim.tbl_filter(state.include_comment, state.items) end,
     entry and (entry.item.thread or entry.item.id)
   )
   state.list_win, state.render_list = require("locoreview.list").open(owner, { files, comments }, index)
@@ -855,7 +855,12 @@ end
 
 local function handoff_entries()
   local entries = queue(
-    function(item) return item.status == "open" and not state.active[item.id] and not replies.pending(item) end
+    function(item)
+      return state.include_comment(item)
+        and item.status == "open"
+        and not state.active[item.id]
+        and not replies.pending(item)
+    end
   )
   -- Keep off-hunk feedback with the rest of its file.
   local first = {}
@@ -937,7 +942,7 @@ local function comment_filter(rev)
   local older = {}
   return function(item)
     local commit = item.commit
-    if not commit or commit == rev.head or (item.thread or item.id) == state.revealed then return true end
+    if not commit or commit == rev.head then return true end
     if not rev.base then
       cutoff = rev.head
     elseif not cutoff then
@@ -1021,9 +1026,11 @@ function M.refresh(items, incremental)
   state.active, state.frame = {}, 1
   local prior = not switching and not changed_context and state.expansions or {}
   state.expansions = diff_context.prepare(review, prior)
-  -- The Comments tab also browses threads outside this comparison.
-  state.all_items = items
-  items = vim.tbl_filter(state.include_comment, items)
+  -- A history jump reveals one extra card only in the diff.
+  items = vim.tbl_filter(
+    function(item) return state.include_comment(item) or (item.thread or item.id) == state.revealed end,
+    items
+  )
   state.incremental, state.items = incremental, items
   local resolve, positions = anchor.review_resolver(state.base, false), {}
   state.read_legacy = anchor.reader(state.base)

@@ -126,7 +126,9 @@ In the diff, press `F` then **Tab** for **Comments**. Press `f` to switch betwee
 **Open** and **All**. Use `/` to search and **Enter** to jump to the selected
 comment, even when several comments share a line.
 
-From a source file, `:ReviewList` opens comments directly. **Tab** switches
+**Comments** and **Handoff** use the diff’s starting commit as their cutoff.
+Use `:ReviewPR HEAD~1` to include threads from the previous commit.
+From a source file, `:ReviewList` opens the full history. **Tab** switches
 between **Open** and **All** there.
 
 ![Comments with priority, location and a short preview](doc/screenshots/comments.png)
