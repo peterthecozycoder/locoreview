@@ -59,11 +59,13 @@ function M.open(owner, tabs, active, on_close)
       )
     end
     local title, priorities, note, draw = options.content(width, part)
-    for _, level in ipairs({ "high", "medium", "low" }) do
-      local badge = " " .. priorities[level] .. " " .. level .. " "
-      if #lines[1] + 2 + #badge > width then break end
-      part("  ")
-      part(badge, "LocoReview" .. level:gsub("^%l", string.upper))
+    if priorities then
+      for _, level in ipairs({ "high", "medium", "low" }) do
+        local badge = " " .. priorities[level] .. " " .. level .. " "
+        if #lines[1] + 2 + #badge > width then break end
+        part("  ")
+        part(badge, "LocoReview" .. level:gsub("^%l", string.upper))
+      end
     end
     table.insert(lines, "")
     if combined then

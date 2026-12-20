@@ -331,6 +331,7 @@ describe("PR review", function()
     local title = vim.api.nvim_win_get_config(0).title
     assert.matches("1 file", title[1][1])
     assert.matches("1 open", title[#title][1])
+    press("<Tab>")
     assert.matches("1 high", vim.api.nvim_buf_get_lines(0, 0, 1, false)[1])
     press("q")
     press("f")
@@ -685,7 +686,6 @@ describe("file review controls", function()
     local title = vim.api.nvim_win_get_config(0).title
     assert.matches("3 files", title[1][1])
     assert.matches("2 open", title[#title][1])
-    assert.matches("2 low", vim.api.nvim_buf_get_lines(0, 0, 1, false)[1])
     vim.ui.input = function(_, cb) cb("WORK") end
     press("/")
     assert.matches("work.txt", vim.api.nvim_get_current_line())

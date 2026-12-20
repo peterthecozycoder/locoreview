@@ -72,7 +72,7 @@ Press `F` or click the progress meter to open **Files**. **Tab** switches betwee
 
 The file list starts on **All**, with the current file selected when available. In **Since last review**, the list and line counts reflect the smaller diff. Click the open or high-priority count to open [Comments](#in-the-comment-browser), including threads outside the listed files.
 
-![Review overview with remaining files, open priorities and review filters](screenshots/files.png)
+![Review overview with remaining files, open comment counts and review filters](screenshots/files.png)
 
 - `f` cycles between **All**, **Needs review** and **Open comments**. A reviewed file can still have open comments.
 - `/` filters by a case-insensitive substring of the full path. Submit an empty path to clear the filter. Path and status filters work together. The totals at the top still describe the whole comparison.

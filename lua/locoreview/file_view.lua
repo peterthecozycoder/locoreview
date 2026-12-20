@@ -30,7 +30,7 @@ function M.tab(owner, get_layout, incremental, jump, mark)
     }
     local note = outside > 0 and (outside .. " open outside file list") or nil
     return totals,
-      layout.priorities,
+      nil,
       note,
       function(filter, query, row)
         for _, header in ipairs(layout.files) do
