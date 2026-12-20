@@ -18,6 +18,34 @@ function M.open(owner, tabs, active, on_close)
   local function selected()
     if win then return visible[api.nvim_win_get_cursor(win)[1]] end
   end
+  local detail = api.nvim_create_namespace("locoreview.list.detail")
+  local function show_detail()
+    api.nvim_buf_clear_namespace(buf, detail, 0, -1)
+    local item = selected()
+    local width = api.nvim_win_get_width(win)
+    local lines = {}
+    local function add(text, color)
+      panel.wrap(
+        text,
+        math.max(2, width - 4),
+        function(line) table.insert(lines, { { panel.pad("  " .. line, width), color } }) end
+      )
+    end
+    if item and item.location then
+      add(item.location, "LocoReviewLabel")
+      if item.issue then add(item.issue, "LocoReviewCard") end
+    end
+    local height = math.min(api.nvim_buf_line_count(buf) + #lines, math.max(1, vim.o.lines - 6))
+    if height ~= api.nvim_win_get_height(win) then api.nvim_win_set_height(win, height) end
+    if #lines == 0 then return end
+    local row = api.nvim_win_get_cursor(win)[1]
+    api.nvim_buf_set_extmark(buf, detail, row - 1, 0, { virt_lines = lines })
+    -- Virtual rows below the cursor can otherwise disappear at the bottom of a long list.
+    local top = math.min(row, row + #lines - height + 1)
+    if top > vim.fn.getwininfo(win)[1].topline then
+      api.nvim_win_call(win, function() vim.fn.winrestview({ topline = top }) end)
+    end
+  end
   local function render(tab_index)
     if win then
       if not api.nvim_win_is_valid(win) then return end
@@ -47,9 +75,9 @@ function M.open(owner, tabs, active, on_close)
       lines[#lines] = lines[#lines] .. text
       if color then table.insert(spans, { #lines, start, start + #text, color }) end
     end
-    local function row(id, value)
+    local function row(id, value, location, issue)
       table.insert(lines, "")
-      visible[#lines] = { key = id, value = value }
+      visible[#lines] = { key = id, value = value, location = location, issue = issue }
       if options.key == id then target = #lines end
     end
     for _, tab in ipairs(tabs) do
@@ -61,10 +89,12 @@ function M.open(owner, tabs, active, on_close)
     local title, priorities, note, draw = options.content(width, part)
     if priorities then
       for _, level in ipairs({ "high", "medium", "low" }) do
-        local badge = " " .. priorities[level] .. " " .. level .. " "
-        if #lines[1] + 2 + #badge > width then break end
-        part("  ")
-        part(badge, "LocoReview" .. level:gsub("^%l", string.upper))
+        if priorities[level] > 0 then
+          local badge = " " .. priorities[level] .. " " .. level .. " "
+          if #lines[1] + 2 + #badge > width then break end
+          part("  ")
+          part(badge, "LocoReview" .. level:gsub("^%l", string.upper))
+        end
       end
     end
     table.insert(lines, "")
@@ -83,8 +113,8 @@ function M.open(owner, tabs, active, on_close)
     draw(filter, query:lower(), row)
     if #lines == 2 then table.insert(lines, "  No matching " .. options.name) end
     local height = math.min(#lines, math.max(1, vim.o.lines - 6))
-    local hints = { "Enter Go", combined and "Tab Select" or "Tab Filter", "/ Search", "q Close" }
-    if options.mark then table.insert(hints, 2, "m Reviewed") end
+    local hints = { "Enter Go", combined and "Tab Switch" or "Tab Filter", "/ Search", "q Close" }
+    if options.mark then table.insert(hints, 2, width < 59 and "m Mark" or "m Reviewed") end
     local cfg = {
       relative = "editor",
       style = "minimal",
@@ -113,8 +143,10 @@ function M.open(owner, tabs, active, on_close)
       api.nvim_win_set_config(win, cfg)
     end
     api.nvim_win_set_cursor(win, { target or math.max(3, math.min(options.row or 3, #lines)), 0 })
+    show_detail()
   end
   render(active)
+  api.nvim_create_autocmd("CursorMoved", { group = group, buffer = buf, callback = show_detail })
   if combined then map("<Tab>", function() render(active % #tabs + 1) end) end
   map(combined and "f" or "<Tab>", function()
     options.filter = (options.filter or 1) % #options.filters + 1

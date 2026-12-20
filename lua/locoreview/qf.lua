@@ -7,7 +7,7 @@ local ui = require("locoreview.ui")
 local util = require("locoreview.util")
 
 local last_filter = nil
-local SEVERITY_ORDER = { high = 1, medium = 2, low = 3 }
+local SEVERITY_ORDER = require("locoreview.types").SEVERITY_ORDER
 
 local function default_filter(item) return item.status == "open" end
 

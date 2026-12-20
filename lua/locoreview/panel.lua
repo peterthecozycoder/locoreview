@@ -92,4 +92,52 @@ function M.tail(text, cells)
   return "…" .. vim.fn.strcharpart(text, start)
 end
 
+-- Keep the start of the path as well as the filename and line number.
+function M.path(text, cells)
+  if width(text) <= cells then return text end
+  local name = text:match("[^/]+$") or text
+  local left = math.floor(cells / 2)
+  if width(name) + 1 <= cells then left = math.min(left, cells - width(name) - 1) end
+  local head = M.clip(text, left + 1):gsub("…$", "")
+  local dir = head:match("^.*/")
+  if dir then
+    local tail = M.tail(text, cells - width(dir)):match("(/.*)$")
+    if tail then return dir .. "…" .. tail end
+  end
+  return head .. M.tail(text, cells - width(head))
+end
+
+function M.path_parts(part, text, cells)
+  local path = M.path(text, cells)
+  local dir = path:match("^.*/") or ""
+  part(dir, "LocoReviewSubtle")
+  part(path:sub(#dir + 1), "LocoReviewStrong")
+  part(string.rep(" ", cells - width(path)))
+end
+
+-- Virtual lines ignore 'wrap'. Split at words where possible and measure terminal cells.
+function M.wrap(text, inner, row)
+  for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
+    line = line:gsub("\t", "    ")
+    if vim.fn.strdisplaywidth(line) <= inner then
+      row(line)
+    else
+      local part, cells = "", 0
+      for _, char in ipairs(vim.fn.split(line, "\\zs")) do
+        local size = vim.fn.strdisplaywidth(char)
+        if cells + size > inner then
+          -- Carry the last word over unless it needs a whole line by itself.
+          local head, tail = (part .. char):match("^(.*%S) +([^ ]*)$")
+          row(head or part)
+          part = tail or char
+          cells = vim.fn.strdisplaywidth(part)
+        else
+          part, cells = part .. char, cells + size
+        end
+      end
+      if part ~= "" then row(part) end
+    end
+  end
+end
+
 return M

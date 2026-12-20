@@ -5,6 +5,7 @@ local types = require("locoreview.types")
 M.defaults = {
   review_file = "review.md",
   agent_models = {},
+  agent_log_limit_mb = 256,
   agents = {
     {
       name = "Codex",
@@ -109,6 +110,10 @@ end
 
 local state = util.deepcopy(M.defaults)
 
+function M.valid_model(model)
+  return type(model) == "string" and model:match("^[^%s%-]") and not model:find("%c") and model == util.trim(model)
+end
+
 function M.normalize(opts)
   opts = opts or {}
   local normalized = deep_merge(M.defaults, opts)
@@ -162,12 +167,17 @@ function M.normalize(opts)
     normalized.comment_templates = vim.list_extend(templates, normalized.comment_templates)
   end
 
+  local limit = normalized.agent_log_limit_mb
+  if type(limit) ~= "number" or limit < 1 or limit % 1 ~= 0 then
+    return nil, "agent_log_limit_mb must be a positive integer"
+  end
+
   if type(normalized.agent_models) ~= "table" then return nil, "agent_models must be a table" end
   for provider, model in pairs(normalized.agent_models) do
     if provider ~= "codex" and provider ~= "claude" and provider ~= "cursor" then
       return nil, "unknown agent_models key: " .. tostring(provider)
     end
-    if type(model) ~= "string" or not model:match("^[^%s%-]") or model:find("%c") or model ~= util.trim(model) then
+    if not M.valid_model(model) then
       return nil, "agent_models." .. provider .. " must be a non-empty, single-line model name"
     end
   end

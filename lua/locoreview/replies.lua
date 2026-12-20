@@ -43,7 +43,14 @@ end
 -- The review file travels with the checkout. Local history may be missing.
 function M.pending(item)
   local reply = M.latest(item)
-  if item.status == "open" and reply and reply.status == "finished" and item.assigned_to == reply.agent then
+  -- Older review files only recorded an agent name.
+  if
+    item.status == "open"
+    and reply
+    and reply.status == "finished"
+    and item.assigned_to == reply.agent
+    and (not item.assigned_run_uid or item.assigned_run_uid == reply.uid)
+  then
     return reply.run
   end
 end

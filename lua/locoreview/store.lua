@@ -73,23 +73,36 @@ function M.insert(items, fields)
   return updated_items, new_item
 end
 
+-- Shared by assignment invalidation and the final handoff check.
+function M.same_request(before, current)
+  for _, key in ipairs({
+    "file",
+    "line",
+    "end_line",
+    "line_ref",
+    "anchor",
+    "intent",
+    "severity",
+    "issue",
+    "requested_change",
+    "feedback",
+  }) do
+    if not vim.deep_equal(before[key], current[key]) then return false end
+  end
+  return true
+end
+
+local function unassign(item)
+  item.assigned_to, item.assigned_run_uid = nil, nil
+end
+
 -- The full editor can correct any status directly. Quick actions use
 -- transition() below to restrict changes to closing or reopening a comment.
 function M.update(items, id, fields)
   local updated_items = util.deepcopy(items or {})
-  for _, item in ipairs(updated_items) do
+  for index, item in ipairs(updated_items) do
     if item.id == id then
-      if
-        fields
-        and (
-          (item.status ~= "open" and fields.status == "open")
-          or fields.feedback
-          or (fields.issue and fields.issue ~= item.issue)
-          or (fields.requested_change and fields.requested_change ~= item.requested_change)
-        )
-      then
-        item.assigned_to = nil
-      end
+      local previous = items[index]
       for key, value in pairs(fields or {}) do
         if key ~= "thread" then item[key] = value end
       end
@@ -98,9 +111,11 @@ function M.update(items, id, fields)
       item.updated_at = util.now_utc()
       local validated, err = types.new_item(item)
       if not validated then return nil, err end
-      validated.id = id
       for key, value in pairs(validated) do
         item[key] = value
+      end
+      if (previous.status ~= "open" and item.status == "open") or not M.same_request(previous, item) then
+        unassign(item)
       end
       return updated_items, item
     end
@@ -159,7 +174,7 @@ function M.transition(items, id, new_status)
       if not types.is_valid_transition(item.status, new_status) then
         return nil, string.format("invalid transition: %s -> %s", item.status, tostring(new_status))
       end
-      if new_status == "open" then item.assigned_to = nil end
+      if new_status == "open" then unassign(item) end
       item.status = new_status
       item.updated_at = util.now_utc()
       return updated_items, item

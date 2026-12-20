@@ -5,6 +5,7 @@ local store = require("locoreview.store")
 local fs = require("locoreview.fs")
 local progress = require("locoreview.progress")
 local anchor = require("locoreview.anchor")
+local intents = require("locoreview.types").INTENTS
 local ui = require("locoreview.ui")
 
 local function load(ctx)
@@ -81,7 +82,12 @@ function M.tab(ctx, get_items, initial)
         cells = math.min(cells, math.floor(width * 0.36))
         for _, match in ipairs(matches) do
           local item = match.item
-          row(item.thread or item.id, item)
+          local label = item.id .. (item.intent and " · " .. intents[item.intent] or "")
+          local description = item.issue
+          if item.requested_change ~= "" then
+            description = description .. "\nSuggested change · " .. item.requested_change
+          end
+          row(item.thread or item.id, item, label .. "  " .. match.location, description)
           local open = item.status == "open"
           local status = open and item.severity:upper() or ui.statuses[item.status]
           local color = open and "LocoReview" .. item.severity:gsub("^%l", string.upper)
@@ -89,7 +95,8 @@ function M.tab(ctx, get_items, initial)
             or "LocoReviewSubtle"
           part("  ")
           part(panel.pad(panel.clip(status, 9), 10), color)
-          part(panel.pad(panel.tail(match.location, cells), cells + 2), "LocoReviewStrong")
+          panel.path_parts(part, match.location, cells)
+          part("  ")
           part(panel.clip(match.issue, width - cells - 14))
         end
       end

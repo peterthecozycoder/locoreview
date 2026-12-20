@@ -111,7 +111,7 @@ local card_ns = vim.api.nvim_create_namespace("locoreview.pr.cards")
 
 local frames = { "⠋", "⠙", "⠹", "⠸" }
 
-local function ready(item) return not state.active[item.id] and replies.pending(item) end
+local function ready(item) return not state.active[item.thread or item.id] and replies.pending(item) end
 
 local function update_bar()
   if not M.is_open() or not state.layout.contexts then return end
@@ -122,7 +122,7 @@ end
 
 local function assignment(item)
   local label = item.assigned_to or ""
-  local run = state.active[item.id]
+  local run = state.active[item.thread or item.id]
   if run then
     if label ~= "" and label ~= run.agent then
       label = label .. " · " .. run.agent
@@ -153,7 +153,7 @@ local function draw_row(row)
         hidden = hidden + 1
       else
         local expanded = state.history == (item.thread or item.id)
-        local compact = not expanded and (item.status == "fixed" or state.compact and (state.expanded ~= row or i > 1))
+        local compact = not expanded and (item.status == "fixed" or state.expanded ~= row or i > 1)
         card.append(opts.virt_lines, item, state.width, assignment(item), compact, state.saved == item, expanded)
         if state.reply and state.reply.id == item.id then
           -- Leave room for input even on a long agent response.
@@ -225,12 +225,12 @@ local function draw_cards()
   state.pending, state.assigned = 0, 0
   for id, entry in pairs(state.layout.positions) do
     if ready(entry.item) then state.pending = state.pending + 1 end
-    if entry.item.status == "open" and (state.active[id] or entry.item.assigned_to) then
+    if entry.item.status == "open" and (state.active[entry.item.thread or id] or entry.item.assigned_to) then
       state.assigned = state.assigned + 1
     end
     if entry.placement then state.layout.cards[entry.row] = { entry.item } end
     rows[entry.row] = true
-    if state.active[id] then state.row_frames[entry.row] = {} end
+    if state.active[entry.item.thread or id] then state.row_frames[entry.row] = {} end
   end
   for row in pairs(rows) do
     draw_row(row)
@@ -273,6 +273,9 @@ local function notify_completed(ctx, registry, refreshed)
       for _, result in pairs(run.results or {}) do
         if result.outcome then count = count + 1 end
       end
+      if run.reply_error then
+        ui.notify("Reply save pending for run #" .. id .. " · Will retry automatically", vim.log.levels.WARN)
+      end
       ui.notify(
         ("%s #%d %s · %d %s · A Runs"):format(run.agent, id, run.status, count, count == 1 and "reply" or "replies")
       )
@@ -284,31 +287,30 @@ local function sync_runs(force)
   local ctx = state.ctx
   if not M.is_open() or not ctx then return end
   local stamp = fs.stamp(ctx.registry)
-  if not force and state.registry_stamp == stamp and not runs.has_interrupted_run(state.registry_runs or {}) then
-    return
-  end
+  if not force and state.registry_stamp == stamp and not runs.needs_reconciliation(state.registry) then return end
   local registry, err = runs.registry(ctx)
-  local interrupted = registry and runs.has_interrupted_run(registry.runs)
-  if interrupted then
+  local reconcile = registry and runs.needs_reconciliation(registry)
+  if reconcile then
     registry, err = runs.reconcile(ctx)
   end
   if not registry then
     if force then
-      state.registry_stamp, state.registry_runs = nil, nil
+      state.registry_stamp, state.registry = nil, nil
       draw_cards()
     end
     ui.notify(err, vim.log.levels.ERROR)
     return
   end
   notify_completed(ctx, registry, force)
-  state.registry_stamp, state.registry_runs = stamp, registry.runs
+  state.registry_stamp, state.registry = stamp, registry
   state.active = runs.by_comment(registry.runs, ctx.review_file)
-  if not force or interrupted then
+  if not force or reconcile then
     -- A worker or recovery can change the latest attempt without changing the diff.
     for _, item in ipairs(store.load(ctx.review_file) or {}) do
       local entry = state.layout.positions[item.id]
       if entry and entry.item.thread == item.thread then
         entry.item.assigned_to, entry.item.replies = item.assigned_to, item.replies
+        entry.item.assigned_run_uid = item.assigned_run_uid
       end
     end
   end
@@ -424,7 +426,7 @@ local function front_card(entry)
     for i, card_item in ipairs(cards) do
       if card_item.id == entry.item.id then
         table.insert(cards, 1, table.remove(cards, i))
-        return true
+        return
       end
     end
   end
@@ -446,16 +448,15 @@ function M.saved(item)
 end
 
 local function focus_entry(entry)
-  local stacked = front_card(entry)
+  front_card(entry)
   local top = entry.first_row or entry.row
   -- Keep the start of short ranges in view above the card.
   vim.api.nvim_win_set_cursor(state.win, { math.max(top, entry.row - 6), 0 })
   vim.cmd("normal! zvzt")
   vim.api.nvim_win_set_cursor(state.win, { entry.row, 0 })
   vim.cmd("normal! zv")
-  local previous = state.history
   state.history = entry.item.status == "fixed" and (entry.item.thread or entry.item.id) or nil
-  if state.compact or stacked or previous or state.history then draw_cards() end
+  draw_cards()
 end
 
 local function queue(filter)
@@ -537,7 +538,6 @@ local function diff_help(labels, all)
   add("gr")
   add("go")
   group("View")
-  add("C")
   add("W")
   add("q")
   if all then
@@ -552,7 +552,8 @@ local function diff_help(labels, all)
     add("Space / a", "Select one / all")
     add("i / n", "Instructions / new session")
     add("Tab / y", "Switch panes / copy prompt")
-    add("Ctrl-R", "Run agent")
+    add("Ctrl-R", "Choose agent / run from picker")
+    add("Tab / s", "Cycle choices / sessions")
     group("Runs")
     add("Enter", "Open run or jump to comment")
     add("t / s", "Transcript or report / stop")
@@ -780,10 +781,6 @@ local function attach_maps()
         end
       )
     end
-    local id = focused()
-    for _, item in ipairs(loc.comments) do
-      if item.id == id then return reply(vim.deepcopy(item)) end
-    end
     choose(loc.comments, "Reply to thread", reply)
   end, "Reply inline")
   map("H", M.show_handoff, "Open agent handoff")
@@ -821,10 +818,6 @@ local function attach_maps()
     vim.api.nvim_win_set_cursor(0, { line, 0 })
     vim.cmd("normal! zvzz")
   end, "Open source at cursor or hunk")
-  map("C", function()
-    state.compact = not state.compact
-    draw_cards()
-  end, "Toggle compact comments")
   map("W", M.show_whitespace, "Whitespace · hide trailing / show all / ignore all")
   map("F", M.show_files, "Browse files and comments")
   map("m", function() mark() end, "Mark / unmark reviewed")
@@ -862,17 +855,22 @@ local function handoff_entries()
     function(item)
       return state.include_comment(item)
         and item.status == "open"
-        and not state.active[item.id]
+        and not state.active[item.thread or item.id]
         and not replies.pending(item)
     end
   )
-  -- Keep off-hunk feedback with the rest of its file.
-  local first = {}
+  -- Keep each file together, breaking priority ties in diff order.
+  local rank = require("locoreview.types").SEVERITY_ORDER
+  local first, priority = {}, {}
   for i, entry in ipairs(entries) do
-    first[entry.file] = first[entry.file] or i
+    local file = entry.file
+    first[file] = first[file] or i
+    priority[file] = math.min(priority[file] or math.huge, rank[entry.item.severity])
   end
   table.sort(entries, function(a, b)
+    if priority[a.file] ~= priority[b.file] then return priority[a.file] < priority[b.file] end
     if a.file ~= b.file then return first[a.file] < first[b.file] end
+    if a.item.severity ~= b.item.severity then return rank[a.item.severity] < rank[b.item.severity] end
     if a.row ~= b.row then return a.row < b.row end
     return a.order < b.order
   end)
@@ -891,9 +889,8 @@ function M.show_handoff()
   state.handoff_win, state.update_handoff = require("locoreview.handoff").open(
     state.win,
     entries,
-    state.review_file,
     state.ctx,
-    state.registry_runs or {},
+    state.registry and state.registry.runs or {},
     function()
       if M.refresh() then return handoff_entries() end
     end
@@ -1184,28 +1181,16 @@ function M.open(base, incremental)
           reveal = nil
         end
         if row == state.expanded then return end
-        local redraw, resolved = {}, {}
+        local redraw = {}
         for _, cursor in ipairs({ state.expanded, row }) do
-          if state.compact and state.layout.cards[cursor] then redraw[cursor] = true end
           local loc = state.layout.rows[cursor]
           for _, item in ipairs(loc and loc.comments or {}) do
-            if item.status == "fixed" then resolved[state.layout.positions[item.id].row] = true end
+            local target = state.layout.positions[item.id].row
+            if target == cursor or item.status == "fixed" then redraw[target] = true end
           end
         end
-        local function repaint(rows)
-          for changed in pairs(rows) do
-            if state.row_frames[changed] then state.row_frames[changed] = {} end
-            draw_row(changed)
-          end
-        end
-        if state.history then
-          state.history = nil
-          draw_cards()
-          return
-        end
-        if not next(resolved) then
+        if not next(redraw) then
           state.expanded = row
-          repaint(redraw)
           return
         end
         local layout, win = state.layout, state.win
@@ -1214,16 +1199,20 @@ function M.open(base, incremental)
           if
             state ~= review
             or state.layout ~= layout
+            or state.expanded == row
             or not M.is_open()
             or state.win ~= win
             or vim.api.nvim_win_get_cursor(win)[1] ~= row
           then
             return
           end
-          state.expanded = row
+          state.expanded, state.history = row, nil
           vim.api.nvim_win_call(win, function()
             local view = vim.fn.winsaveview()
-            repaint(vim.tbl_extend("force", redraw, resolved))
+            for changed in pairs(redraw) do
+              if state.row_frames[changed] then state.row_frames[changed] = {} end
+              draw_row(changed)
+            end
             vim.fn.winrestview(view)
           end)
         end)

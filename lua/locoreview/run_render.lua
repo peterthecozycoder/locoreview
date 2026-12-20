@@ -142,6 +142,7 @@ function M.report_header(run)
     table.insert(parts, attention .. (attention == 1 and " needs attention" or " need attention"))
   end
   local lines = { table.concat(parts, " · "), "" }
+  if run.reply_error then table.insert(lines, " Reply save pending · " .. run.reply_error) end
   local model = run.model or run.configured_model
   if model or run.resumed_from then
     local label = model and ((run.model and "Model  " or "Configured model  ") .. model) or ""

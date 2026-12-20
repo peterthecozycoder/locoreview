@@ -58,12 +58,42 @@ function M.defaults(provider, root)
   end
 end
 
+-- Offer local choices without starting an agent or requiring a network call.
+function M.models(info, history)
+  local models, seen = {}, {}
+  local function add(name)
+    if config.valid_model(name) and not seen[name] then
+      table.insert(models, name)
+      seen[name] = true
+    end
+  end
+  add(info.override)
+  add(info.default)
+  for _, run in ipairs(history) do
+    if run.provider == info.provider then
+      add(run.model)
+      add(run.configured_model)
+    end
+  end
+  if info.provider == "codex" then
+    local cache = settings((vim.env.CODEX_HOME or vim.fn.expand("~/.codex")) .. "/models_cache.json")
+    for _, model in ipairs(type(cache.models) == "table" and cache.models or {}) do
+      if type(model) == "table" and model.visibility ~= "hide" then add(model.slug) end
+    end
+  elseif info.provider == "claude" then
+    for _, name in ipairs({ "sonnet", "opus", "haiku" }) do
+      add(name)
+    end
+  end
+  return models
+end
+
 -- Only a plugin override becomes a flag. Keep the preset intact for later
 -- runs, and keep Codex's stdin marker after its optional session argument.
-function M.command(agent, provider, session_id)
+function M.command(agent, provider, session_id, model)
   if not provider then return agent.command end
   local argv = vim.list_slice(agent.command)
-  local model = config.get().agent_models[provider]
+  if model == nil then model = config.get().agent_models[provider] end
   if provider == "codex" then
     table.remove(argv) -- stdin
     if session_id then table.insert(argv, #argv, "resume") end -- before --json

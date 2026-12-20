@@ -53,7 +53,6 @@ Bracket jumps wrap in both directions. Jumping to a hunk or comment opens its fo
 | `gr` | Pick a reply ready for review and jump to its comment. A single match opens directly. |
 | `go` | Open a current line in a new source tab. On a hunk header, jump to the first surviving line at or after the change, or the preceding line if needed. Removed lines from a private snapshot open in a read-only preview. Ordinary deleted lines have no working tree target. |
 | `W` | Cycle from hiding trailing whitespace to showing every change, then ignoring all whitespace, then back. |
-| `C` | Toggle compact cards. Only the focused card expands in compact mode. |
 | `q` | Close the review. Reopen the same comparison to resume. |
 
 The diff refreshes after you save a file, return to the review tab, refocus Neovim or finish an agent run. If a change makes an action unsafe, the review updates and asks you to try again.
@@ -69,6 +68,8 @@ In **Exact**, two lines can look identical when only the line endings changed. L
 The top bar shows your comparison, current file and its line changes on the left. The right side shows open comments, high-priority issues, shortcuts and review progress as space allows. In narrow splits, the bar shortens long paths from the left.
 
 Press `F` or click the progress meter to open **Files**. **Tab** switches between **Files** and **Comments**. Each tab keeps its own search and cursor position until you close the window.
+
+Long paths shorten in the middle in both lists. Highlight a shortened path to see it in full.
 
 The file list starts on **All**, with the current file selected when available. In **Since last review**, the list and line counts reflect the smaller diff. Click the open or high-priority count to open [Comments](#in-the-comment-browser), including threads outside the listed files.
 
@@ -111,6 +112,8 @@ To undo a mark, press `S` for the full diff, `F` to find the file, `m` on its he
 ## Work with comments
 
 ### From the diff
+
+Comments start as single lines. Pause on a commented line to expand its focused card. Use `[o` and `]o` to move between threads, including comments on the same line.
 
 Resolving a thread replaces its card with a green check and a count. Pause on the line to preview it. Press **Enter** to read the discussion or `f` to reopen it.
 
@@ -172,7 +175,7 @@ Use `j` and `k` to move, `/` to search and `q` or **Esc** to close. Submit an em
 
 ![Comments showing priority, file, line and a short preview](screenshots/comments.png)
 
-Press **Enter** to jump to the selected comment in the review. Edit, reply or resolve there. To send open comments to Neovim’s quickfix list, run `:ReviewQuickfix`.
+The selected row shows its ID, full location, description and any suggested change. Press **Enter** to jump to the selected comment in the review. Edit, reply or resolve there. To send open comments to Neovim’s quickfix list, run `:ReviewQuickfix`.
 
 ## Work with an agent
 
@@ -180,13 +183,13 @@ Agents are optional. Install and sign in to the CLI you plan to use. **Running a
 
 ### Assign comments or request another pass
 
-Press `H` or click **H Handoff** in the diff to open the checklist. The top pane shows the checkout and selection. The bottom pane previews the prompt. Opening the handoff never starts a run. The highlighted border marks the active pane. Each file header counts selected comments against the total for that file. The checklist uses `[x]` for selected comments and `[ ]` for unselected comments.
+Press `H` or click **H Handoff** in the diff to open the checklist. The top pane shows the checkout and selection. The bottom pane follows the highlighted comment, including unchecked comments. Press **Tab** to read the full prompt for the checked comments. Opening the handoff never starts a run. The highlighted border marks the active pane. Each file header counts selected comments against the total for that file. The checklist uses `[x]` for selected comments and `[ ]` for unselected comments.
 
 ![Agent handoff with RV-0001 selected and the reviewer’s test request in the prompt preview](screenshots/handoff.png)
 
-**What appears in handoff?** The checklist groups outstanding work in the current comparison by file. New requests, reviewer replies, edits to the request, reopened threads and failed attempts start checked, including those outside visible hunks. Closed threads, active assignments and replies awaiting your review stay out of the checklist. To hand off an older thread, open `:ReviewPR` with an earlier base.
+**What appears in handoff?** The checklist groups outstanding work in the current comparison by file. Files with higher-priority requests come first. Within each file, requests appear in priority order, with ties in diff order. New requests, reviewer replies, edits to the request, reopened threads and failed attempts start checked, including those outside visible hunks. Closed threads, active assignments and replies awaiting your review stay out of the checklist. To hand off an older thread, open `:ReviewPR` with an earlier base.
 
-**For another pass**, press `r` on the thread and save your feedback with **Ctrl-S**. Later, press `H` in the diff. The prompt includes feedback for each selected ID and the latest agent attempt. Agents can look up earlier decisions in the review file and local run records, even in a fresh session.
+**For another pass**, press `r` on the thread and save your feedback with **Ctrl-S**. Later, press `H` in the diff. The prompt snapshots each selected request, its thread identity, feedback and latest agent attempt. Changing the intent, severity, location, issue or requested change puts the thread back in the queue. Agents can look up earlier decisions in the review file and local run records, even in a fresh session.
 
 | Key | Pane | What happens |
 | --- | --- | --- |
@@ -194,18 +197,27 @@ Press `H` or click **H Handoff** in the diff to open the checklist. The top pane
 | `Space` | Checklist | Toggle the highlighted request. |
 | `a` | Checklist | **Select 3** checks the three remaining eligible comments. **Clear 3** unchecks three eligible comments. The number updates as you work. |
 | `j` / `k` | Preview | Scroll through the wrapped prompt. |
-| `Tab` | Either | Switch between the checklist and preview. |
+| `Tab` | Either | Expand the full prompt at the highlighted request if checked, or return to the checklist. |
 | `i` | Either | Edit shared instructions for the entire run. Cancelling the input keeps your previous instructions. |
 | `n` | Either | Start a new conversation on the next launch. Press again to use the previous session. |
 | `y` | Either | Copy the prompt and close the handoff. If copying fails, the selection stays open. |
-| **Ctrl-R** | Either | Run with the displayed agent, choose an agent or enter a command. |
+| **Ctrl-R** | Either | Open the agent picker when a preset is configured. |
+| `s` | Either | Open the picker on **Sessions**. |
 | `q` / `Esc` / **Ctrl-C** | Either | Cancel the handoff. |
 
-**Before you run**, check the selection, working directory, prompt, [model](#default-models) and access. With one configured agent, the checklist shows those details and **Ctrl-R** starts it directly. With several, **Ctrl-R** opens the agent chooser with those details. With none, enter a command that reads the prompt from standard input. Custom commands have unknown access. Cancelling the chooser leaves the handoff open.
+**Before you run**, check the selection, working directory, prompt, [model](#default-models) and access. Even with a single preset, **Ctrl-R** opens the picker above the live prompt. Use `j` and `k` to highlight a choice. **Tab** keeps it and cycles through **Agents**, **Models** and **Sessions**. Press `s` to jump to **Sessions** for the highlighted agent.
+
+- **Agents** shows permissions and the chosen model and conversation. Press **Enter** to open **Models**. Check the highlighted access warning below the preview on any picker tab.
+- **Models** changes the model for this handoff. Choose **CLI default** to omit the model flag, or **Enter model name…** to type one.
+- **Sessions** groups local runs by provider conversation. Choose **New conversation** or a previous conversation, including one from another Neovim instance. The picker shows the first request, branch, model, run count and last run time when available. A warning shows when the last run used a different branch. The prompt updates with the selected continuation instructions.
+
+**Enter** on a model or session returns to **Agents**. **Ctrl-R** inside the picker launches the highlighted choices. Press `q` or **Esc** to return to the checklist without launching.
+
+Custom commands control their own model and session options. With only custom commands configured, **Ctrl-R** runs the sole command or opens a chooser for several. With none configured, enter a command that reads the prompt from standard input.
 
 **Continuing a conversation.** Each preset remembers its latest run in this checkout while Neovim stays open. **Codex ↩ #12** means your next handoff continues the conversation from run 12, even for different comments or after closing and reopening the diff. Check the indicator before switching tasks or branches in the same checkout. Each handoff still has its own number, prompt, transcript and report.
 
-If the session is **busy**, wait or press `n` to start a separate conversation. Once launched, that new conversation becomes the one future handoffs follow. Cancelling leaves the previous conversation in place. A new Neovim instance starts fresh. So does a handoff after a failed, stopped or interrupted run, or when the CLI returned no usable session ID. A failed resume is recorded as a failure and never silently retried.
+If the session is **busy**, wait or press `n` to start a separate conversation. Once launched, that new conversation becomes the one future handoffs follow. Cancelling leaves the previous conversation in place. A new Neovim instance starts fresh by default. To continue older work, select it explicitly in **Sessions**. After a failed, stopped or interrupted run, the next handoff defaults to a fresh conversation. A failed resume is recorded as a failure and never silently retried.
 
 If a selected thread already has an active run, the confirmation names the run and defaults to **no**. If someone changes the request before launch, LocoReview refreshes the checklist. Check the selection and try again.
 
@@ -221,7 +233,7 @@ Press **Enter** for live output. Move up to pause scrolling and press `G` to cat
 
 ![Live output from a search test](screenshots/live.png)
 
-On a finished run, **Enter** opens the report. Press **Enter** on a result to jump to that comment in the review. Use `t` to switch between the report and transcript. Press `q` or **Esc** to go back. If a run fails, its outstanding comments are available in the next handoff.
+On a finished run, **Enter** opens the report. Press **Enter** on a result to jump to that comment in the review. Use `t` to switch between the report and transcript. Press `q` or **Esc** to go back. If a run fails, its outstanding comments are available in the next handoff. If a reply cannot be saved, the run report keeps the result. The review and runs views retry saving it automatically without running the agent again. Newer feedback stays queued.
 
 ![A completed report with the reported location and check](screenshots/report.png)
 
@@ -270,6 +282,7 @@ With lazy.nvim, put the settings below in `opts`. With another plugin manager, p
 | `signs` | `{ enabled = true, priority = 20 }` | Control comment markers in source files. |
 | `diff_only` / `base_branch` | `false` / automatic | Restrict source-file comments to lines changed in the committed branch diff against the chosen base. This setting does not choose the base for `:ReviewPR`. |
 | `agents` | Codex, Cursor, Claude | Replace the preset list with your own commands. |
+| `agent_log_limit_mb` | `256` | Maximum combined size in MiB of completed raw logs and transcripts per checkout. |
 | `agent_models` | `{}` | [Set the default model](#default-models) for any built-in agent. |
 
 ### Comment templates
@@ -311,7 +324,7 @@ agent_models = {
 },
 ```
 
-LocoReview passes each override as `--model` on both new and resumed runs. You keep the preset’s permissions and there is no additional picker. Omit a key to let the CLI choose.
+LocoReview passes each override as `--model` on both new and resumed runs. The picker starts with this setting. A selection in **Models** changes only the current launch and preserves preset permissions. Choices include configured and previously used models, local Codex cache entries and Claude aliases. Model availability depends on your CLI and account.
 
 The handoff shows the override, the model reported by a continuing session, or a recognizable local default, in that order. LocoReview checks simple top-level Codex settings (including reasoning effort), Claude settings and `ANTHROPIC_MODEL`, and Cursor CLI settings. **CLI default** means the model could not be determined ahead of time. Profiles, aliases and provider policies may affect the final choice. The run report distinguishes the model reported by the CLI from a configured default.
 
@@ -336,6 +349,8 @@ LocoReview checks locations against the checkout and saves excerpts with the rep
 ### Where your review lives
 
 The review file contains comments, code excerpts, handoff instructions and agent replies. Inspect it before deciding whether to commit it or add it to `.gitignore`. Saved file snapshots, cursor positions and logs live under `stdpath("state")/locoreview/`. Run `:echo stdpath("state")` to find the state directory. Someone with a copy of the review file can read the discussion but may lack the local transcript.
+
+After each run, the worker automatically removes the oldest completed runs’ raw logs and transcripts until they fit the configured limit. A single completed run larger than the limit can lose its logs too. Active output, prompts, reports, session references and review files are preserved. The limit applies to LocoReview logs only. It leaves the provider’s own storage untouched.
 
 ## Troubleshooting
 

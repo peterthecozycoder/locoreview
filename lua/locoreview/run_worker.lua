@@ -127,3 +127,6 @@ if stopped then
 else
   assert(runs.finish(ctx, run, success and "finished" or "failed", detail))
 end
+
+-- Pruning runs in the detached worker after the result is durable.
+require("locoreview.run_logs").prune(ctx, run.log_limit_mb * 1024 * 1024)

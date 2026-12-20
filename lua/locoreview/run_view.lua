@@ -19,7 +19,9 @@ local function preview(dir, run)
     end
   end
   local log
-  if uv.fs_stat(dir .. "/transcript.log") then
+  if uv.fs_stat(dir .. "/final.txt") then
+    log = transcript.read(dir .. "/final.txt", nil, 4096)
+  elseif uv.fs_stat(dir .. "/transcript.log") then
     log = transcript.read(dir .. "/transcript.log", nil, 4096)
   else
     local data, _, start = transcript.read(dir .. "/output.log", nil, 64 * 1024)
@@ -41,7 +43,9 @@ local function groups(ctx, records)
   if fs.exists(ctx.review_file) then
     for _, item in ipairs(require("locoreview.store").load(ctx.review_file) or {}) do
       local id = replies.pending(item)
-      if id and not active[item.id] then pending[item.id] = { reply = replies.latest(item), thread = item.thread } end
+      if id and not active[item.thread or item.id] then
+        pending[item.id] = { reply = replies.latest(item), thread = item.thread }
+      end
     end
   end
   local buckets = { {}, {}, {} }
@@ -283,7 +287,9 @@ function M.open(owner, ctx, standalone)
     local path = dir .. "/output.log"
     if not runs.is_active(detail) and vim.fn.filereadable(path) == 0 then
       path = dir .. "/transcript.log"
-      if vim.fn.filereadable(path) == 0 then return ui.notify("Transcript unavailable · missing local log") end
+      if vim.fn.filereadable(path) == 0 then
+        return ui.notify("Transcript unavailable · local log removed or missing")
+      end
     end
     report_rows, output_path = nil, path
     offset, decoder, output_style, unread = 0, transcript.new(), {}, 0
@@ -379,7 +385,7 @@ function M.open(owner, ctx, standalone)
   local function reconcile()
     if not standalone then return end
     local registry, err = runs.registry(ctx)
-    if registry and runs.has_interrupted_run(registry.runs) then
+    if registry and runs.needs_reconciliation(registry) then
       registry, err = runs.reconcile(ctx)
     end
     if not registry then ui.notify(err, vim.log.levels.WARN) end

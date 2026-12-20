@@ -61,7 +61,7 @@ function M.render(state, row, columns)
   if ctx.placement then alert(ctx.placement, ctx.placement == "Outdated" and "Medium" or "Muted") end
   if ctx.unchanged then alert("Unchanged", "Muted") end
 
-  local active = #(state.registry_runs or {})
+  local active = state.registry and #state.registry.runs or 0
   local runs = ""
   if active > 0 then
     local status = active .. " active"

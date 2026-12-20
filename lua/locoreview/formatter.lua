@@ -47,6 +47,7 @@ function M.format(items)
     table.insert(lines, "author: " .. (item.author or ""))
     if item.thread then table.insert(lines, "thread: " .. item.thread) end
     if item.assigned_to then table.insert(lines, "assigned_to: " .. item.assigned_to) end
+    if item.assigned_run_uid then table.insert(lines, "assigned_run_uid: " .. item.assigned_run_uid) end
     table.insert(lines, "created_at: " .. tostring(item.created_at or ""))
     table.insert(lines, "updated_at: " .. tostring(item.updated_at or ""))
     table.insert(lines, "")

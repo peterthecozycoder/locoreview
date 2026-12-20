@@ -53,6 +53,10 @@ function M.directory(ctx, id) return ctx.dir .. "/runs/" .. id end
 ---@field model? string Model reported by the CLI.
 ---@field session_id? string
 ---@field resumed_from? integer
+---@field branch? string
+---@field subject? string
+---@field reply_error? string
+---@field log_limit_mb? number
 ---@field review_file string
 ---@field root string
 ---@field instructions? string
@@ -74,14 +78,14 @@ function M.record(dir) return read_json(dir .. "/run.json") end
 ---@param run Locoreview.Run?
 function M.is_active(run) return run and (run.status == "running" or run.status == "stopping") end
 
--- Only this editor's latest launch can become its next conversation. The
--- detached worker publishes the session ID in that run's final record.
+-- nil follows this editor's latest launch, false starts fresh, and a
+-- selected run pins a conversation. Always read the worker's current record.
 local latest = {}
-function M.session(ctx, agent)
-  local ref = latest[ctx.root] and latest[ctx.root][agent.name]
-  if not ref or ref.provider ~= agents.preset(agent) then return end
+function M.session(ctx, agent, ref)
+  if ref == nil then ref = latest[ctx.root] and latest[ctx.root][agent.name] end
+  if not ref then return end
   local run = M.record(M.directory(ctx, ref.id))
-  if not run or run.uid ~= ref.uid then return end
+  if not run or not ref.uid or run.uid ~= ref.uid or run.provider ~= agents.preset(agent) then return end
   if M.is_active(run) or (run.status == "finished" and run.session_id) then return run end
 end
 
@@ -102,33 +106,57 @@ end
 
 local function interrupted(run) return exited(run.worker_pid) and exited(run.agent_pid) end
 
-function M.has_interrupted_run(active)
-  for _, run in ipairs(active) do
+function M.needs_reconciliation(registry)
+  if registry.pending_replies then return true end
+  for _, run in ipairs(registry.runs) do
     if interrupted(run) then return true end
   end
   return false
 end
 
--- Both worker exits and interrupted runs are attempts. Persist them in the
--- same order under the registry lock, before removing the active entry.
+-- The worker may finish while the review file is busy. Keep the result in
+-- run.json and retry just the idempotent attachment, never the agent.
+local function attach(run, attempts)
+  return fs.with_lock(run.review_file, function()
+    local items = assert(store.load(run.review_file))
+    if replies.attach(items, run) then return store.save(run.review_file, items) end
+    return true
+  end, attempts)
+end
+
 local function save_attempt(ctx, run, status, detail, attempts)
   run.status, run.ended, run.detail = status, os.time(), detail
   if run.uid then
     run.results = run.results or {}
-    local ok, err = fs.with_lock(run.review_file, function()
-      local items = assert(store.load(run.review_file))
-      if replies.attach(items, run) then return store.save(run.review_file, items) end
-      return true
-    end, attempts)
-    if not ok then run.detail = detail .. " · Could not save replies: " .. tostring(err) end
+    local ok, err = attach(run, attempts)
+    if not ok then run.reply_error = tostring(err) end
   end
   save_json(M.directory(ctx, run.id) .. "/run.json", run)
+end
+
+local function queue_replies(registry, run)
+  if run.reply_error then
+    registry.pending_replies = registry.pending_replies or {}
+    table.insert(registry.pending_replies, run.id)
+  end
 end
 
 -- Recheck under the same lock used by worker exits. A machine restart can
 -- otherwise leave a run looking active indefinitely.
 local function recover(ctx, registry)
   local changed = false
+  local pending = registry.pending_replies or {}
+  for i = #pending, 1, -1 do
+    local dir = M.directory(ctx, pending[i])
+    local run = M.record(dir)
+    if run and (not run.reply_error or attach(run, 1)) then
+      run.reply_error = nil
+      save_json(dir .. "/run.json", run)
+      table.remove(pending, i)
+      changed = true
+    end
+  end
+  if #pending == 0 then registry.pending_replies = nil end
   for i = #registry.runs, 1, -1 do
     local entry = registry.runs[i]
     if interrupted(entry) then
@@ -137,6 +165,7 @@ local function recover(ctx, registry)
       if M.is_active(record) or record.status == "starting" then
         save_attempt(ctx, record, "interrupted", "Worker exited without a result")
       end
+      queue_replies(registry, record)
       table.remove(registry.runs, i)
       changed = true
     end
@@ -181,17 +210,20 @@ function M.finish(ctx, run, status, detail)
   return fs.with_lock(ctx.registry, function()
     save_attempt(ctx, run, status, detail, 500)
     local registry = assert(M.registry(ctx))
-    if remove_run(registry, run.id) then save_json(ctx.registry, registry) end
+    if remove_run(registry, run.id) then
+      queue_replies(registry, run)
+      save_json(ctx.registry, registry)
+    end
     return true
   end, 500)
 end
 
-function M.history(ctx)
+function M.history(ctx, after_id)
   local records = {}
   local published
   if not uv.fs_stat(ctx.dir .. "/runs") then return records end
   for name, kind in vim.fs.dir(ctx.dir .. "/runs") do
-    if kind == "directory" and name:match("^%d+$") then
+    if kind == "directory" and name:match("^%d+$") and tonumber(name) > (after_id or 0) then
       local run = M.record(M.directory(ctx, name))
       if run and run.status == "starting" then
         -- The registry is published immediately before the worker's stdin
@@ -214,21 +246,49 @@ function M.history(ctx)
   return records
 end
 
+-- Group runs by the provider's actual conversation, across editor restarts.
+function M.conversations(history, provider)
+  local groups, by_session = {}, {}
+  for _, run in ipairs(history) do
+    -- A fresh, busy run has no provider ID until its worker finishes.
+    local key = run.session_id or (M.is_active(run) and run.uid)
+    if run.provider == provider and key and (run.status ~= "failed" or run.worker_pid) then
+      local group = by_session[key]
+      if not group then
+        group = { last = run, count = 0 }
+        by_session[key] = group
+        if M.is_active(run) or run.status == "finished" then table.insert(groups, group) end
+      end
+      group.count, group.first = group.count + 1, run
+    end
+  end
+  return groups
+end
+
+function M.branch(ctx)
+  local git = require("locoreview.git")
+  local branch = git.run({ "git", "-C", ctx.root, "symbolic-ref", "--short", "-q", "HEAD" })
+  if branch then return branch[1] end
+  local head = git.run({ "git", "-C", ctx.root, "rev-parse", "--short", "HEAD" })
+  return head and head[1]
+end
+
 function M.by_comment(active, path)
-  local by_id = {}
+  local by_thread = {}
   for _, run in ipairs(active) do
     if run.review_file == path then
       for _, comment in ipairs(run.comments) do
-        by_id[comment.id] = run
+        by_thread[comment.thread or comment.id] = run
       end
     end
   end
-  return by_id
+  return by_thread
 end
 
-function M.handoff(ids, path, ctx, active, run, options)
-  local task = string.format("Please review %s in `%s`. ", table.concat(ids, ", "), path)
-    .. "Read each comment, then check the current code. "
+function M.handoff(ids, ctx, active, run, options, focus_id)
+  local task = string.format("Please review %s in `%s`. ", table.concat(ids, ", "), ctx.review_file)
+    .. "Use the selected requests below and check the current code. "
+    .. "Before editing, verify the live thread still matches its snapshot. If it changed or was replaced, skip it and report the mismatch. "
     .. "If a line has moved, use the saved code excerpt when available to locate it.\n\n"
     .. "Address only the IDs in this handoff. Answer questions directly without assuming they require edits. "
     .. "Make the smallest changes needed. Skip unrelated refactoring, cleanup and speculative improvements. "
@@ -236,27 +296,39 @@ function M.handoff(ids, path, ctx, active, run, options)
     .. "when they supersede earlier decisions. If the intended behavior is unclear, ask for clarification "
     .. "before changing it. Run relevant checks and report the outcome by ID, including anything already fixed. "
     .. "Leave the review statuses as they are."
-  if run and run.resumed_from then
-    task = task
-      .. ("\n\nContinue from run #%d. "):format(run.resumed_from)
+  if run.resumed_from then
+    task = ("Continue from run #%d. "):format(run.resumed_from)
       .. "Use the conversation history to understand earlier decisions and the current files to see what changed. "
-      .. "Do not restore your earlier implementation unless the latest feedback calls for it."
+      .. "Do not restore your earlier implementation unless the latest feedback calls for it.\n\n"
+      .. task
   end
+  if run.id then task = ("You are %s, run #%d.\n\n"):format(run.agent, run.id) .. task end
+  local target = 1
   for _, id in ipairs(ids) do
-    local item = options and options.requests and options.requests[id]
-    if item then
-      for _, message in ipairs(replies.conversation(item)) do
-        if message.text then
-          task = task .. "\n\nReviewer reply for " .. id .. " (" .. message.date .. "):\n" .. message.text
-        elseif message == replies.latest(item) then
-          task = task .. "\n\nPrevious attempt for " .. id .. ":\n" .. table.concat(replies.lines(message), "\n")
-        end
+    local item = options.requests[id]
+    -- The header starts after two newlines. Earlier replies may quote it verbatim.
+    if id == focus_id then target = vim.fn.count(task, "\n") + 3 end
+    local location = item.file .. ":" .. item.line .. (item.end_line and ("-" .. item.end_line) or "")
+    task = task
+      .. ("\n\n%s · %s (%s) · %s · %s\nThread: %s\nIssue:\n%s"):format(
+        id,
+        location,
+        item.line_ref,
+        item.intent or "comment",
+        item.severity,
+        item.thread or "legacy",
+        item.issue
+      )
+    if item.requested_change ~= "" then task = task .. "\nRequested change:\n" .. item.requested_change end
+    for _, message in ipairs(replies.conversation(item)) do
+      if message.text then
+        task = task .. "\n\nReviewer reply for " .. id .. " (" .. message.date .. "):\n" .. message.text
+      elseif message == replies.latest(item) then
+        task = task .. "\n\nPrevious attempt for " .. id .. ":\n" .. table.concat(replies.lines(message), "\n")
       end
     end
   end
-  if options and options.instructions then task = task .. "\n\nReviewer follow-up: " .. options.instructions end
-  local contract = replies.prompt
-  if not ctx then return task .. "\n\n" .. contract end
+  if options.instructions then task = task .. "\n\nReviewer follow-up: " .. options.instructions end
   local comparison = ctx.base and ("committed changes in " .. ctx.base .. "...HEAD")
     or "staged and unstaged changes against HEAD (git diff HEAD) and non-ignored untracked files (git ls-files --others --exclude-standard)"
   local lines = {
@@ -272,7 +344,6 @@ function M.handoff(ids, path, ctx, active, run, options)
       .. " for other active runs if the registry exists.",
     "Preserve existing changes. If edits overlap on the same lines, report the overlap by comment ID.",
   }
-  if run then table.insert(lines, 1, ("You are %s, run #%d."):format(run.agent, run.id)) end
   for _, other in ipairs(active) do
     local comments = {}
     for _, c in ipairs(other.comments) do
@@ -288,8 +359,8 @@ function M.handoff(ids, path, ctx, active, run, options)
       )
     )
   end
-  table.insert(lines, contract)
-  return table.concat(lines, "\n\n") .. "\n"
+  table.insert(lines, replies.prompt)
+  return table.concat(lines, "\n\n") .. "\n", target
 end
 
 -- Confirm only the overlaps the reviewer actually saw, under the launch lock.
@@ -299,7 +370,7 @@ local function conflicts(active, path, selected, confirmed)
     local ids = {}
     if run.review_file == path and not (confirmed and confirmed[run.id]) then
       for _, c in ipairs(run.comments) do
-        if selected[c.id] then table.insert(ids, c.id) end
+        if selected[c.thread or c.id] then table.insert(ids, c.id) end
       end
     end
     if #ids > 0 then
@@ -332,32 +403,12 @@ local function start_worker(ctx, dir, command)
   error("Background worker did not acknowledge startup")
 end
 
--- A concurrent assignment is handled by overlap confirmation. A changed
--- request or location needs a new review of the checklist.
-local function same_request(before, current)
-  for _, key in ipairs({
-    "thread",
-    "file",
-    "line",
-    "end_line",
-    "line_ref",
-    "anchor",
-    "severity",
-    "issue",
-    "requested_change",
-    "feedback",
-    "replies",
-  }) do
-    if not vim.deep_equal(before[key], current[key]) then return false end
-  end
-  return true
-end
-
 M.stale = "Handoff changed. Try again."
 
 function M.launch(ctx, agent, ids, confirmed, options)
   if not ctx then return nil, "Open a Git checkout to launch an agent" end
   if #ids == 0 then return nil, "Select at least one comment to run" end
+  options = options or {}
   if not fs.mkdir(ctx.dir, 448) then return nil, "Could not create " .. ctx.dir end
   local selected = {}
   for _, id in ipairs(ids) do
@@ -365,37 +416,63 @@ function M.launch(ctx, agent, ids, confirmed, options)
   end
   return fs.with_lock(ctx.registry, function()
     local registry = recover(ctx, assert(M.registry(ctx)))
-    local provider = not (options and options.custom) and agents.preset(agent) or nil
-    local session = provider and not (options and options.new_session) and M.session(ctx, agent) or nil
+    local provider = not options.custom and agents.preset(agent) or nil
+    local session = provider and M.session(ctx, agent, options.session)
+    if options.session and not session then return nil, "Selected session unavailable. Check the handoff again." end
     if M.is_active(session) then
       return nil, ("%s #%d is still running. Wait or press n for a new session."):format(agent.name, session.id)
     end
-    if options and options.session_uid ~= nil and options.session_uid ~= (session and session.uid or false) then
-      return nil, "Agent session changed. Check the handoff and press Ctrl-R again."
+    if session then
+      -- Another editor can select this same conversation while our picker is open.
+      for _, other in ipairs(registry.runs) do
+        if other.provider == provider and other.session_id == session.session_id then
+          return nil, ("Session busy in run #%d. Wait or select a new session."):format(other.id)
+        end
+      end
+      if registry.last_id > session.id then
+        for _, later in ipairs(M.history(ctx, session.id)) do
+          if later.worker_pid and later.provider == provider and later.session_id == session.session_id then
+            return nil, "Conversation changed. Choose its latest run in Sessions."
+          end
+        end
+      end
     end
-    local overlap = conflicts(registry.runs, ctx.review_file, selected, confirmed)
-    if overlap then return nil, overlap end
+    local branch = M.branch(ctx)
+    if options.branch and options.branch ~= branch then return nil, "Branch changed. Check the handoff again." end
     return fs.with_lock(ctx.review_file, function()
       local buf = vim.fn.bufnr(ctx.review_file)
       if buf >= 0 and vim.bo[buf].modified then return nil, "Save or discard changes to the review buffer first" end
       local original = assert(store.load(ctx.review_file))
       local items = vim.deepcopy(original)
-      local comments = {}
+      local comments, threads, requests = {}, {}, {}
       local uid = vim.fn.sha256(ctx.dir .. ":" .. uv.hrtime() .. ":" .. uv.os_getpid()):sub(1, 24)
       local now = require("locoreview.util").now_utc()
       for _, item in ipairs(items) do
         if selected[item.id] then
-          local thread = options and options.threads and options.threads[item.id]
-          if thread and thread ~= item.thread then return nil, M.stale end
-          local expected = options and options.requests and options.requests[item.id]
-          if expected and not same_request(expected, item) then return nil, M.stale end
+          local expected = options.requests and options.requests[item.id]
+          if
+            expected
+            and (
+              expected.thread ~= item.thread
+              or not store.same_request(expected, item)
+              or not vim.deep_equal(expected.replies, item.replies)
+            )
+          then
+            return nil, M.stale
+          end
           if item.status ~= "open" then return nil, M.stale end
+          threads[item.thread or item.id] = true
           item.thread = item.thread or uid .. "-" .. item.id
+          requests[item.id] = item
+          item.assigned_run_uid = uid
           table.insert(comments, { id = item.id, file = item.file, thread = item.thread })
           item.assigned_to, item.updated_at = agent.name, now
         end
       end
       if #comments ~= #ids then return nil, M.stale end
+
+      local overlap = conflicts(registry.runs, ctx.review_file, threads, confirmed)
+      if overlap then return nil, overlap end
 
       local id = registry.last_id + 1
       while uv.fs_stat(M.directory(ctx, id)) do
@@ -403,7 +480,7 @@ function M.launch(ctx, agent, ids, confirmed, options)
       end
       local dir = M.directory(ctx, id)
       vim.fn.mkdir(dir, "p", 448)
-      local command, model = agents.command(agent, provider, session and session.session_id)
+      local command, model = agents.command(agent, provider, session and session.session_id, options.model)
       ---@type Locoreview.Run
       local run = {
         id = id,
@@ -412,10 +489,13 @@ function M.launch(ctx, agent, ids, confirmed, options)
         provider = provider,
         session_id = session and session.session_id,
         resumed_from = session and session.id,
+        branch = branch,
+        subject = vim.fn.strcharpart(requests[ids[1]].issue:match("^[^\n]*"), 0, 100),
+        log_limit_mb = require("locoreview.config").get().agent_log_limit_mb,
         configured_model = model or (provider and agents.defaults(provider, ctx.root)),
         review_file = ctx.review_file,
         root = ctx.root,
-        instructions = options and options.instructions,
+        instructions = options.instructions,
         status = "starting",
         started = os.time(),
         comments = comments,
@@ -423,10 +503,11 @@ function M.launch(ctx, agent, ids, confirmed, options)
       local assigned = false
       local ok, err = pcall(function()
         save_json(dir .. "/run.json", run)
-        assert(
-          fs.write(dir .. "/prompt.md", M.handoff(ids, ctx.review_file, ctx, registry.runs, run, options)),
-          "Could not save handoff"
-        )
+        local prompt = M.handoff(ids, ctx, registry.runs, run, {
+          requests = requests,
+          instructions = run.instructions,
+        })
+        assert(fs.write(dir .. "/prompt.md", prompt), "Could not save handoff")
         run.worker_pid, run.agent_pid, run.can_stop = start_worker(ctx, dir, command)
         run.status = "running"
         assert(store.save(ctx.review_file, items))
@@ -447,7 +528,7 @@ function M.launch(ctx, agent, ids, confirmed, options)
       end
       if provider then
         latest[ctx.root] = latest[ctx.root] or {}
-        latest[ctx.root][agent.name] = { id = id, uid = uid, provider = provider }
+        latest[ctx.root][agent.name] = { id = id, uid = uid }
       end
       return run
     end)

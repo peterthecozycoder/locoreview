@@ -9,6 +9,7 @@ M.STATUS = {
   wontfix = "wontfix",
 }
 
+M.SEVERITY_ORDER = { high = 1, medium = 2, low = 3 }
 M.SEVERITY = {
   low = "low",
   medium = "medium",
@@ -54,6 +55,7 @@ local function is_severity(value) return type(value) == "string" and M.SEVERITY[
 ---@field requested_change string
 ---@field author? string
 ---@field assigned_to? string
+---@field assigned_run_uid? string
 ---@field replies? table[]
 ---@field feedback? table[]
 ---@field created_at string
@@ -120,6 +122,7 @@ function M.new_item(fields)
     thread = fields.thread,
     replies = fields.replies,
     feedback = fields.feedback,
+    assigned_run_uid = fields.assigned_run_uid,
     assigned_to = fields.assigned_to ~= "" and fields.assigned_to or nil,
     created_at = created_at,
     updated_at = updated_at,

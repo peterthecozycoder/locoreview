@@ -101,8 +101,8 @@ remembers your place. Unreviewed files show their full patch. Changed files
 show only edits since you marked them. Reviewed files stay hidden.
 
 In the example below, the first pass covered the entire search function.
-The second pass shows just the fix for missing options. Press `C` to toggle
-compact comment cards.
+The second pass shows just the fix for missing options. Comments stay compact
+until you pause on their line.
 
 ![Since last review showing one replaced line and two compact comments](doc/screenshots/since.png)
 
@@ -128,7 +128,8 @@ expand it. These files are excluded from review progress.
 
 In the diff, press `F` then **Tab** for **Comments**. Press `f` to switch between
 **Open** and **All**. Use `/` to search and **Enter** to jump to the selected
-comment, even when several comments share a line.
+comment, even when several comments share a line. Long paths shorten in the
+middle. Move onto a row to see the full path and comment details.
 
 **Comments** and **Handoff** use the diff’s starting commit as their cutoff.
 Use `:ReviewPR HEAD~1` to include threads from the previous commit.
@@ -156,19 +157,24 @@ the reviewer has asked for a regression test.
    to select or clear all outstanding comments. The list includes new feedback,
    reopened requests and retries. Closed, running and answered threads stay out.
 2. Press `i` for optional instructions shared by the whole run and **Tab** to switch between the checklist
-   and prompt. Use `j` and `k` in the preview to scroll.
+   and full prompt. The short preview follows the highlighted comment.
+   Use `j` and `k` in the full prompt to scroll.
 3. Press `y` to copy the prompt and close, or `q` to cancel. To run an agent
    from Neovim, install and sign in to its CLI first.
 
 **Agents can edit your current checkout.** Check the prompt and permissions
-before pressing **Ctrl-R**. With the defaults, you’ll choose an agent. With
-one configured agent, **Ctrl-R** starts it directly. An overlapping assignment
-requires confirmation.
+before launching. With a preset configured, **Ctrl-R** opens **Agents**.
+Use **Tab** to cycle through **Agents**, **Models** and **Sessions**, or press
+`s` to jump to **Sessions**. Move with `j` and `k`. **Enter** on a model or
+conversation returns to **Agents**. **Enter** on an agent opens **Models**.
+Press **Ctrl-R** inside the picker to run.
+An overlapping assignment requires confirmation.
 
 **Keep iterating.** In the same Neovim instance, each preset resumes its last
 successful conversation in this checkout when available. **↩ #12** means
-you’ll continue from run 12. Press `n` for a fresh conversation. Each handoff
-still gets its own report. The agent label shows the model when known.
+you’ll continue from run 12. Press `n` for a fresh conversation or use
+**Sessions** to resume an older conversation, even after restarting Neovim.
+Each handoff gets its own report. A model choice applies to this launch only.
 [Set default models in your plugin options](doc/guide.md#default-models).
 
 The [preset commands](lua/locoreview/config.lua) give Codex workspace writes
@@ -206,7 +212,9 @@ to resolve or `r` to reply. Use `H` to send the next handoff.
 By default, `review.md` lives at the repository root. It can contain code
 excerpts, comments, handoff instructions and replies. Inspect it before
 deciding whether to commit or ignore it. File snapshots, logs and cursor
-positions stay under `stdpath("state")/locoreview/`.
+positions stay under `stdpath("state")/locoreview/`. Completed logs are
+automatically limited to 256 MiB per checkout by default. Reports and
+conversation references remain available after log removal.
 
 Set `collapse_reviewed = false` to keep reviewed files expanded or
 choose a whitespace default with `ignore_whitespace`. Use `"trailing"` (default),

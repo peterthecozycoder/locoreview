@@ -29,7 +29,7 @@ local function describe(agent, info, session, width)
       if vim.fn.strdisplaywidth(model .. suffix) > room then suffix = compact_access[info.provider] end
       local space = room - vim.fn.strdisplaywidth(suffix)
       if vim.fn.strdisplaywidth(model .. effort) > space then effort = "" end
-      model = style.clip(model, math.max(8, space))
+      model = style.clip(model, space)
     end
     return label .. " · " .. model .. effort .. " · " .. suffix, suffix
   end
@@ -76,7 +76,9 @@ end
 
 local function comment_line(row, run, width, location_width)
   local box = row.checked and "[x]" or "[ ]"
-  local prefix = "  " .. box .. " " .. row.id .. "  " .. style.pad(row.location, location_width) .. "  "
+  local prefix = "  " .. box .. " " .. row.id .. "  "
+  local severity = #prefix
+  prefix = prefix .. style.pad(row.item.severity:upper(), 6) .. "  " .. style.pad(row.location, location_width) .. "  "
   local room = width - vim.fn.strdisplaywidth(prefix)
   local last = replies.pending(row.item)
   local assignment, color = row.item.assigned_to, "LocoReviewSubtle"
@@ -98,24 +100,23 @@ local function comment_line(row, run, width, location_width)
   local cells = room - (badge ~= "" and vim.fn.strdisplaywidth(badge) + 2 or 0)
   local issue = style.clip(row.issue:gsub("%s+", " "), cells)
   local body = prefix .. (badge ~= "" and style.pad(issue, cells) .. "  " or issue)
-  return body .. badge, { prefix = #prefix, body = #body, color = color }
+  return body .. badge, { severity = severity, prefix = #prefix, body = #body, color = color }
 end
 
-function M.open(owner, entries, path, ctx, active, refresh_review)
+function M.open(owner, entries, ctx, active, refresh_review)
   local prompt_options = { requests = {} }
   local agents = config.get().agents
   local action = #agents == 0 and "Enter command…" or #agents == 1 and ("Run " .. agents[1].name) or "Run with…"
   local info, sessions, new_session = {}, {}, false
-  if ctx then
-    for _, agent in ipairs(agents) do
-      local provider = providers.preset(agent)
-      if provider then
-        local default, effort = providers.defaults(provider, ctx.root)
-        info[agent.name] =
-          { provider = provider, default = default, effort = effort, override = config.get().agent_models[provider] }
-      end
+  for _, agent in ipairs(agents) do
+    local provider = providers.preset(agent)
+    if provider then
+      local default, effort = providers.defaults(provider, ctx.root)
+      info[agent.name] =
+        { provider = provider, default = default, effort = effort, override = config.get().agent_models[provider] }
     end
   end
+  if next(info) then action = "Run with…" end
   local function refresh_sessions()
     sessions = {}
     for _, agent in ipairs(agents) do
@@ -124,12 +125,9 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
     if not next(sessions) then new_session = false end
   end
   refresh_sessions()
-  local review_path = ctx and ctx.review_file or path
-  local by_comment = runs.by_comment(active, review_path)
-  local rows = { { text = ctx and ("Checkout  " .. vim.fn.strtrans(ctx.root)) or "No Git checkout · Copy only" } }
-  if not ctx then
-    action = "Unavailable"
-  elseif #agents == 1 then
+  local by_comment = runs.by_comment(active, ctx.review_file)
+  local rows = { { text = "Checkout  " .. vim.fn.strtrans(ctx.root) } }
+  if #agents == 1 then
     table.insert(rows, { text = "" })
   elseif #agents == 0 then
     table.insert(rows, { text = "Custom command · Access unknown" })
@@ -177,12 +175,21 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
   vim.bo[buf].bufhidden = "wipe"
   local preview_buf = api.nvim_create_buf(false, true)
   vim.bo[preview_buf].bufhidden = "wipe"
+  local picker
+  local function preview_footer(width, full)
+    return style.footer({
+      width >= 40 and "i Run instructions" or "i Instructions",
+      full and "Tab Checklist" or "Tab Full prompt",
+      full and width >= 53 and "j/k Scroll" or nil,
+    })
+  end
   local function layout()
     local available_width = api.nvim_win_get_width(owner)
     local available_height = api.nvim_win_get_height(owner) - vim.fn.getwininfo(owner)[1].winbar
     local width = style.preview_width(available_width, 4)
     local content_height = math.max(2, available_height - 6)
-    local height = math.min(#rows, content_height - 1, math.max(first_comment, math.ceil(content_height / 2)))
+    local list_rows = next(info) and math.max(#rows, #agents + 1) or #rows
+    local height = math.min(list_rows, content_height - 1, math.max(first_comment, math.ceil(content_height / 2)))
     local preview_room = math.floor(content_height * 0.85) - height
     local preview_height = math.min(content_height - height, math.max(12, preview_room))
     local top = math.max(0, math.floor((available_height - height - preview_height - 4) / 2))
@@ -200,11 +207,6 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
       row = top + height + 2,
       height = preview_height,
       title = " Prompt preview ",
-      footer = style.footer({
-        width >= 40 and "i Run instructions" or "i Instructions",
-        width >= 40 and "Tab Switch panes" or "Tab Switch",
-        width >= 53 and "j/k Scroll" or nil,
-      }),
     })
     return list, preview
   end
@@ -217,10 +219,12 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
     local current = api.nvim_get_current_win()
     style.focus(win, current == win)
     style.focus(preview_win, current == preview_win)
-  end
-  focus()
-  for _, pane in ipairs({ buf, preview_buf }) do
-    api.nvim_create_autocmd("WinEnter", { group = group, buffer = pane, callback = focus })
+    if not picker then
+      api.nvim_win_set_config(
+        preview_win,
+        { footer = preview_footer(api.nvim_win_get_width(preview_win), current == preview_win) }
+      )
+    end
   end
   vim.wo[win].cursorline = true
   -- Keep one row per comment so long issues cannot push the launch details out of view.
@@ -236,21 +240,85 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
         table.insert(hints, 2, hint)
       end
     end
-    if next(sessions) then add(new_session and "n Use previous" or "n New session") end
+    add("Space Toggle")
     if count > 0 then add(unchecked > 0 and "a Select " .. unchecked or "a Clear " .. count) end
-    add("Space Select")
+    if next(sessions) then add(new_session and "n Use previous" or "n New session") end
+    if next(info) then add("s Sessions") end
     add("y Copy prompt")
     return style.footer(hints)
   end
-  local ids, prompt, targets, unchecked
-  local function render()
+  local ids, targets, unchecked
+  local highlighted, shown, resumed
+  local function full_prompt(focus_id)
+    return runs.handoff(ids, ctx, active, { resumed_from = resumed }, prompt_options, focus_id)
+  end
+  local function display_preview()
+    local text
+    local title, target = "Prompt preview", 1
+    if api.nvim_get_current_win() ~= preview_win then
+      local row = highlighted
+      local item = prompt_options.requests[row.id]
+      title = row.id .. (row.checked and " · Selected" or " · Not selected")
+      local parts = {}
+      if resumed then table.insert(parts, "Continue from run #" .. resumed) end
+      if prompt_options.instructions then table.insert(parts, "Reviewer follow-up: " .. prompt_options.instructions) end
+      table.insert(parts, row.section.text .. ":" .. row.location .. " · " .. (item.intent or "comment"))
+      table.insert(parts, item.issue)
+      if item.requested_change ~= "" then table.insert(parts, "Requested change: " .. item.requested_change) end
+      local feedback = replies.feedback(item)
+      if feedback then table.insert(parts, "Reviewer reply for " .. row.id .. ": " .. feedback.text) end
+      text = table.concat(parts, "\n")
+    elseif #ids == 0 then
+      text = "Select a comment to preview the handoff."
+    else
+      text, target = full_prompt(highlighted.id)
+      if prompt_options.instructions then title = title .. " · Instructions added" end
+    end
+    api.nvim_win_set_config(preview_win, { title = " " .. title .. " " })
+    if shown == text then return end
+    shown = text
+    local lines = vim.split(text, "\n", { plain = true })
+    vim.bo[preview_buf].modifiable = true
+    style.clear(preview_buf)
+    api.nvim_buf_set_lines(preview_buf, 0, -1, false, lines)
+    style.prompt(preview_buf, lines)
+    vim.bo[preview_buf].modifiable = false
+    api.nvim_win_set_cursor(preview_win, { target, 0 })
+    api.nvim_win_call(preview_win, function() vim.cmd("normal! zt") end)
+  end
+  local function follow()
+    local row = rows[api.nvim_win_get_cursor(win)[1]]
+    if row and row.id and row ~= highlighted then
+      highlighted = row
+      display_preview()
+    end
+  end
+  local function preview_session(session)
+    if not api.nvim_win_is_valid(preview_win) then return end
+    resumed = session and not runs.is_active(session) and session.id or nil
+    display_preview()
+  end
+  focus()
+  api.nvim_create_autocmd("CursorMoved", { group = group, buffer = buf, callback = follow })
+  for _, pane in ipairs({ buf, preview_buf }) do
+    api.nvim_create_autocmd("WinEnter", {
+      group = group,
+      buffer = pane,
+      callback = function()
+        focus()
+        display_preview()
+      end,
+    })
+  end
+  local function render(runs_changed)
+    if picker then return picker(runs_changed) end
     local cursor = api.nvim_win_get_cursor(win)
     local lines = {}
     ids, targets, unchecked = {}, {}, 0
     local width = api.nvim_win_get_width(win) - 1
-    if ctx and #agents == 1 then
+    if #agents == 1 then
       local agent = agents[1]
-      local text, warning = describe(agent, info[agent.name], not new_session and sessions[agent.name], width - 10)
+      local text, warning = describe(agent, info[agent.name], not new_session and sessions[agent.name], width - 11)
       rows[2].text, rows[2].warning = "Agent     " .. text, warning
     end
     for _, row in ipairs(rows) do
@@ -269,9 +337,9 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
       if row.total then
         local count = ("%d / %d"):format(row.checked_count, row.total)
         local cells = width - #count - 1
-        lines[i] = style.pad(style.clip(" " .. row.text, cells - 1), cells) .. count
+        lines[i] = style.pad(" " .. style.path(row.text, cells - 2), cells) .. count
       elseif row.id then
-        lines[i], marks[i] = comment_line(row, by_comment[row.id], width, location_width)
+        lines[i], marks[i] = comment_line(row, by_comment[row.item.thread or row.id], width, location_width)
       else
         lines[i] = row.text ~= "" and " " .. row.text or ""
       end
@@ -285,9 +353,21 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
       if row.total then
         style.line(buf, i, "LocoReviewFile")
       elseif mark then
-        style.span(buf, i, 2, 5, row.checked and "LocoReviewAction" or "LocoReviewSubtle")
-        style.span(buf, i, 6, mark.prefix, "LocoReviewSubtle")
-        style.span(buf, i, mark.body, #lines[i], mark.color)
+        if row.checked then
+          style.span(buf, i, 2, 5, "LocoReviewAction")
+          style.span(buf, i, 6, mark.severity, "LocoReviewSubtle")
+          style.span(
+            buf,
+            i,
+            mark.severity,
+            mark.severity + 6,
+            "LocoReview" .. row.item.severity:gsub("^%l", string.upper)
+          )
+          style.span(buf, i, mark.severity + 6, mark.prefix, "LocoReviewSubtle")
+          style.span(buf, i, mark.body, #lines[i], mark.color)
+        else
+          style.span(buf, i, 0, #lines[i], "LocoReviewSubtle")
+        end
       elseif row.text ~= "" then
         style.span(buf, i, 0, math.min(11, #lines[i]), "LocoReviewSubtle")
         if i == 2 then
@@ -308,20 +388,8 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
     api.nvim_win_set_config(win, { title = " " .. title .. " ", footer = footer(width + 1, #targets, unchecked) })
     cursor[1] = math.min(cursor[1], #rows)
     api.nvim_win_set_cursor(win, cursor)
-    local next_prompt = #ids > 0 and runs.handoff(ids, review_path, ctx, active, nil, prompt_options) or ""
-    if next_prompt ~= prompt then
-      prompt = next_prompt
-      local text = prompt ~= "" and prompt or "Select a comment to preview the handoff."
-      vim.bo[preview_buf].modifiable = true
-      local preview_lines = vim.split(text, "\n", { plain = true })
-      style.clear(preview_buf)
-      api.nvim_buf_set_lines(preview_buf, 0, -1, false, preview_lines)
-      style.prompt(preview_buf, preview_lines)
-      vim.bo[preview_buf].modifiable = false
-      local note = prompt_options.instructions and prompt ~= "" and " · Instructions added" or ""
-      api.nvim_win_set_config(preview_win, { title = " Prompt preview" .. note .. " " })
-      api.nvim_win_set_cursor(preview_win, { 1, 0 })
-    end
+    highlighted = rows[cursor[1]].id and rows[cursor[1]] or rows[first_comment]
+    preview_session(not new_session and #agents == 1 and sessions[agents[1].name])
   end
   local function move(direction)
     local current = api.nvim_win_get_cursor(win)[1]
@@ -333,6 +401,7 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
         if remaining == 0 then break end
       end
     end
+    follow()
   end
   local closing = false
   local function close()
@@ -344,13 +413,14 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
     end
     if api.nvim_win_is_valid(preview_win) then api.nvim_win_close(preview_win, true) end
     if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
+    if picker and api.nvim_buf_is_valid(buf) then api.nvim_buf_delete(buf, { force = true }) end
   end
   local function copy()
     if #ids == 0 then return ui.notify("Select at least one comment to copy") end
     if vim.fn.has("clipboard") == 0 then
       return ui.notify("Copy requires a Neovim clipboard provider. See :help clipboard.", vim.log.levels.WARN)
     end
-    local ok, result = pcall(vim.fn.setreg, "+", prompt, "v")
+    local ok, result = pcall(vim.fn.setreg, "+", full_prompt(), "v")
     if not ok or result ~= 0 then return ui.notify("Could not copy the handoff", vim.log.levels.ERROR) end
     close()
     ui.notify("Copied prompt")
@@ -367,23 +437,19 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
     end
     render()
   end
-  local function submit()
-    if not ctx then return ui.notify("Open a Git checkout to launch an agent") end
+  local function submit(sessions_first)
+    if picker then return api.nvim_set_current_win(win) end
     if #ids == 0 then return ui.notify("Select at least one comment to submit") end
     local selected, confirmed = vim.deepcopy(ids), {}
-    local instructions, fresh, shown = prompt_options.instructions, new_session, sessions
+    local instructions, fresh = prompt_options.instructions, new_session
     local summary = ("%d selected · %s"):format(#selected, vim.fn.strtrans(ctx.root))
-    local function launch(agent, custom)
-      if not agent or closing or not api.nvim_win_is_valid(win) then return end
+    local function launch(choice)
+      if closing or not api.nvim_win_is_valid(win) then return end
+      local agent = choice.agent
       if not vim.deep_equal(ids, selected) or instructions ~= prompt_options.instructions or fresh ~= new_session then
         return ui.notify("Handoff changed. Check the preview and press Ctrl-R again.")
       end
-      local session = not custom and not fresh and shown[agent.name]
-      local launch_options = vim.tbl_extend("force", prompt_options, {
-        custom = custom,
-        new_session = fresh,
-        session_uid = session and session.uid or false,
-      })
+      local launch_options = vim.tbl_extend("force", prompt_options, choice)
       local run, err = runs.launch(ctx, agent, selected, confirmed, launch_options)
       if not run then
         if err == runs.stale then
@@ -406,7 +472,7 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
             function(yes)
               if yes then
                 confirmed = vim.tbl_extend("force", confirmed, err.matches)
-                launch(agent, custom)
+                launch(choice)
               end
             end
           )
@@ -421,7 +487,9 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
       refresh_review()
       ui.notify(("Started %s #%d on %s"):format(agent.name, run.id, table.concat(selected, ", ")))
     end
-    local function custom_command()
+    local function choose(choice)
+      if not choice then return end
+      if not choice.custom then return launch(choice) end
       vim.ui.input(
         { prompt = summary .. " · Command (access unknown, reads stdin): ", completion = "shellcmd" },
         function(command)
@@ -431,31 +499,62 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
           local agent = { name = vim.fs.basename(argv[1]), command = argv }
           local normalized, invalid = config.normalize({ agents = { agent } })
           if not normalized then return ui.notify(invalid, vim.log.levels.WARN) end
-          launch(normalized.agents[1], true)
+          launch({ agent = normalized.agents[1], custom = true })
         end
       )
     end
-    if #agents == 0 then
-      custom_command()
-    elseif #agents == 1 then
-      launch(agents[1])
-    else
-      local custom = { name = "Custom command…" }
-      local choices = vim.list_extend(vim.list_slice(agents), { custom })
-      vim.ui.select(choices, {
-        prompt = "Run handoff · " .. summary,
-        format_item = function(agent)
-          return agent == custom and "Custom command… · Access unknown"
-            or describe(agent, info[agent.name], not fresh and shown[agent.name])
-        end,
-      }, function(agent)
-        if agent == custom then
-          custom_command()
-        else
-          launch(agent)
-        end
-      end)
+    local choices = {}
+    for _, agent in ipairs(agents) do
+      local preset = info[agent.name]
+      table.insert(choices, {
+        agent = agent,
+        info = preset,
+        session = not fresh and sessions[agent.name] or false,
+        model = preset and (preset.override or false),
+      })
     end
+    if #agents ~= 1 then table.insert(choices, { agent = { name = "Custom command…" }, custom = true }) end
+    local function describe_choice(choice, width)
+      if choice.custom then return "Custom command… · Access unknown", "Access unknown" end
+      local details = choice.info and vim.tbl_extend("force", choice.info, { override = choice.model })
+      return describe(choice.agent, details, choice.session, width)
+    end
+    if not next(info) then
+      if #choices == 1 then return choose(choices[1]) end
+      return vim.ui.select(choices, { prompt = "Run handoff · " .. summary, format_item = describe_choice }, choose)
+    end
+
+    api.nvim_set_current_win(win)
+    local cursor = api.nvim_win_get_cursor(win)
+    vim.bo[buf].bufhidden = "hide"
+    local function back(choice)
+      picker = nil
+      api.nvim_win_set_buf(win, buf)
+      vim.bo[buf].bufhidden = "wipe"
+      api.nvim_win_set_cursor(win, cursor)
+      focus()
+      render()
+      choose(choice)
+    end
+    picker = require("locoreview.submit_picker").open(
+      win,
+      ctx,
+      choices,
+      sessions_first,
+      describe_choice,
+      function(choice)
+        local width = api.nvim_win_get_width(win)
+        local _, warning = describe_choice(choice, width - 2)
+        local access_hint = { { " " .. warning .. " ", "DiagnosticWarn" } }
+        local count = ("  %d selected "):format(#selected)
+        if vim.fn.strdisplaywidth(warning) + #count + 2 <= width then
+          table.insert(access_hint, { count, "LocoReviewAction" })
+        end
+        api.nvim_win_set_config(preview_win, { footer = access_hint })
+        preview_session(choice.session)
+      end,
+      back
+    )
   end
   local function instructions()
     vim.ui.input(
@@ -484,6 +583,7 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
   bind(both, "Switch panes", { ["<Tab>"] = switch })
   bind(both, "Edit instructions", { i = instructions })
   if next(info) then
+    bind(both, "Choose agent session", { s = function() submit(true) end })
     bind(both, "Toggle a fresh session when ↩ or busy is shown", {
       n = function()
         if not next(sessions) then return end
@@ -504,6 +604,7 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
       api.nvim_win_set_config(win, list)
       preview.title = nil
       api.nvim_win_set_config(preview_win, preview)
+      focus()
       render()
     end,
   })
@@ -525,9 +626,9 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
     function(current)
       if not closing and api.nvim_win_is_valid(win) and api.nvim_win_is_valid(preview_win) then
         active = current
-        by_comment = runs.by_comment(active, review_path)
+        by_comment = runs.by_comment(active, ctx.review_file)
         refresh_sessions()
-        render()
+        render(true)
       end
     end
 end

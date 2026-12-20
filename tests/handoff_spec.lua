@@ -41,6 +41,54 @@ describe("agent handoff", function()
     assert.matches(earlier.id, lines(), 1, true)
   end)
 
+  it("keeps files together by priority and expands the highlighted request into the full prompt", function()
+    vim.fn.writefile({ "extra" }, "z.txt")
+    for _, level in ipairs({ "low", "high", "high" }) do
+      assert(
+        store.add(
+          ctx.review_file,
+          { file = "z.txt", line = 1, status = "open", severity = level, issue = "issue " .. level }
+        )
+      )
+    end
+    pr.open()
+    press("H")
+    assert.matches("z.txt.*RV%-0004  HIGH.*RV%-0005  HIGH.*RV%-0003  LOW.*work.txt.*RV%-0001", lines())
+    local checklist = api.nvim_get_current_win()
+    local preview
+    for _, w in ipairs(api.nvim_list_wins()) do
+      local cfg = api.nvim_win_get_config(w)
+      if w ~= checklist and cfg.relative == "win" then preview = w end
+    end
+    local function summary()
+      return table.concat(api.nvim_buf_get_lines(api.nvim_win_get_buf(preview), 0, -1, false), "\n")
+    end
+    assert.matches("issue high", summary())
+    assert.is_nil(summary():find("Address only"))
+    press("j")
+    press("j")
+    assert.matches("issue low", summary())
+    press("<Tab>")
+    assert.matches("RV-0003 · z.txt", api.nvim_get_current_line(), 1, true)
+    assert.matches("Address only", lines())
+    press("<Tab>")
+    press("<Space>")
+    assert.matches("Not selected", api.nvim_win_get_config(preview).title[1][1])
+    assert.matches("issue low", summary())
+    press("<Tab>")
+    assert.is_nil(lines():find("RV-0003", 1, true))
+    press("q")
+  end)
+
+  it("jumps past a quoted request header to the selected request", function()
+    assert(store.mutate(ctx.review_file, ids[1], store.update, { issue = "See also:\nRV-0002 · quoted example" }))
+    pr.open()
+    press("H")
+    press("j")
+    press("<Tab>")
+    assert.matches("RV-0002 · work.txt:1", api.nvim_get_current_line(), 1, true)
+  end)
+
   it("uses a larger window for both the checklist and prompt preview", function()
     local issue = string.rep("review this ", 9) .. "change"
     assert(store.mutate(ctx.review_file, ids[1], store.update, { issue = issue }))
@@ -59,10 +107,13 @@ describe("agent handoff", function()
     assert.is_true(preview.row + preview.height + 2 <= 55)
   end)
 
-  it("keeps inline feedback on the focused thread and includes it in a fresh handoff", function()
+  it("keeps inline feedback on the selected thread and includes it in a fresh handoff", function()
     pr.open()
     press("]o")
-    press("]o")
+    vim.ui.select = function(items, opts, callback)
+      assert.matches("› RV-0001 · first", opts.format_item(items[1]), 1, true)
+      callback(items[2])
+    end
     press("r")
     api.nvim_buf_set_lines(0, 0, -1, false, { "Retry only this one", "---", "agent_reply: {}" })
     press("<C-s>")
@@ -117,7 +168,10 @@ describe("agent handoff", function()
     press("<Tab>")
     assert.are.equal(active, vim.wo.winhighlight)
     assert.are_not.equal(active, vim.wo[win].winhighlight)
-    assert.are.equal(runs.handoff({ ids[2] }, ctx.review_file, ctx, {}), lines())
+    local item = store.load(ctx.review_file)[2]
+    assert.matches("Thread: " .. item.thread, lines(), 1, true)
+    assert.matches("Issue:\nsecond", lines(), 1, true)
+    assert.is_nil(lines():find(ids[1], 1, true))
   end)
 
   it("switches between both panes without changing instructions or starting a run", function()
@@ -397,5 +451,45 @@ describe("agent handoff", function()
     assert.are.equal(content, fs.read(ctx.review_file))
     assert.are.equal(2, #runs.history(ctx))
     api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("keeps a reused display ID independent of an active assignment and snapshots the original", function()
+    local original = store.load(ctx.review_file)[2]
+    local old = assert(runs.launch(ctx, agent, { original.id }))
+    assert(store.mutate(ctx.review_file, original.id, store.delete))
+    local _, replacement = store.add(ctx.review_file, {
+      file = "work.txt",
+      line = 1,
+      issue = "Replacement",
+      severity = "high",
+      status = "open",
+    })
+    assert.are.equal(original.id, replacement.id)
+    pr.open()
+    press("H")
+    assert.matches("Replacement", lines(), 1, true)
+    press("<Space>")
+    press("<C-r>")
+    assert.equal(2, #runs.registry(ctx).runs)
+    local snapshot = fs.read(runs.directory(ctx, old.id) .. "/prompt.md")
+    assert.matches("Thread: " .. original.thread, snapshot, 1, true)
+    assert.matches("Issue:\nsecond", snapshot, 1, true)
+    assert.is_nil(snapshot:find("Replacement", 1, true))
+  end)
+
+  it("requeues intent edits and rejects a second intent change made while previewing", function()
+    assert(store.mutate(ctx.review_file, ids[1], store.update, { intent = "question" }))
+    assert(runs.launch(ctx, fixture.emit("Done"), ids))
+    wait_until(function() return #runs.registry(ctx).runs == 0 end)
+    local items = assert(store.mutate(ctx.review_file, ids[1], store.update, { intent = "bug" }))
+    assert.is_nil(items[1].assigned_run_uid)
+    pr.open()
+    press("H")
+    press("<Tab>")
+    assert.matches("· bug ·", lines(), 1, true)
+    assert(store.mutate(ctx.review_file, ids[1], store.update, { intent = "suggestion" }))
+    press("<C-r>")
+    assert.equals(1, #runs.history(ctx))
+    assert.matches("· suggestion ·", lines(), 1, true)
   end)
 end)
