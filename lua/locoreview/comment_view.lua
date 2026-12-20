@@ -43,12 +43,9 @@ function M.show_at(ctx, file, line)
   end)
 end
 
-function M.open(ctx, initial)
-  local timer
-  local stamp = fs.stamp(ctx.review_file)
-  local items = load(ctx)
-  if not items then return end
+function M.tab(ctx, get_items, initial)
   local function content(width, part)
+    local items = get_items()
     local priorities = { high = 0, medium = 0, low = 0 }
     local count = 0
     for _, item in ipairs(items) do
@@ -103,17 +100,29 @@ function M.open(ctx, initial)
         end
       end
   end
-  local win, render = require("locoreview.list").open(api.nvim_get_current_win(), {
+  return {
     name = "comments",
-    wide = true,
     filters = { "Open", "All" },
     initial = initial,
     filter = (progress.read(ctx, "filter") or {}).all and 2 or 1,
     on_filter = function(index) progress.write(ctx, "filter", { all = index == 2 }) end,
     content = content,
-    on_close = function() vim.fn.timer_stop(timer) end,
     jump = function(item, close) jump(ctx, item, close) end,
-  })
+  }
+end
+
+function M.open(ctx)
+  local timer
+  local stamp = fs.stamp(ctx.review_file)
+  local items = load(ctx)
+  if not items then return end
+  local tab = M.tab(ctx, function() return items end)
+  local win, render = require("locoreview.list").open(
+    api.nvim_get_current_win(),
+    { tab },
+    1,
+    function() vim.fn.timer_stop(timer) end
+  )
   timer = vim.fn.timer_start(750, function()
     if not api.nvim_win_is_valid(win) then return end
     local current = fs.stamp(ctx.review_file)

@@ -6,7 +6,7 @@ local render_diff = require("locoreview.diff_render")
 local labels, colors = render_diff.labels, render_diff.colors
 local filters = { "All", "Needs review", "Open comments" }
 
-function M.open(owner, get_layout, incremental, jump, mark)
+function M.tab(owner, get_layout, incremental, jump, mark)
   local function content(width, part)
     local layout = get_layout()
     local added, removed, remaining, outside = 0, 0, 0, layout.open_count
@@ -63,7 +63,7 @@ function M.open(owner, get_layout, incremental, jump, mark)
         end
       end
   end
-  return require("locoreview.list").open(owner, {
+  return {
     name = "files",
     filters = filters,
     content = content,
@@ -73,7 +73,7 @@ function M.open(owner, get_layout, incremental, jump, mark)
       close()
       jump(file)
     end,
-  })
+  }
 end
 
 return M

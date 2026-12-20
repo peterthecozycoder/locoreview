@@ -522,7 +522,6 @@ local function diff_help(labels, all)
   local single = loc and #loc.comments == 1 and loc.comments[1]
   add("f", single and (is_open(single) and "Resolve comment" or "Reopen comment"))
   add("d")
-  add("L")
   group("Agents")
   add("H")
   add("A")
@@ -649,14 +648,15 @@ local function source_location(loc)
   return line, file
 end
 
-function M.show_files()
-  if not M.is_open() then return end
-  if state.files_win and vim.api.nvim_win_is_valid(state.files_win) then
-    return vim.api.nvim_set_current_win(state.files_win)
+local function show_list(index)
+  if not M.is_open() or not current_review() then return end
+  if fs.stamp(state.review_file) ~= state.review_stamp and not M.refresh() then return end
+  if state.list_win and vim.api.nvim_win_is_valid(state.list_win) then
+    vim.api.nvim_set_current_win(state.list_win)
+    return state.select_tab(index)
   end
-  if #state.layout.files == 0 then return ui.notify("No changed files") end
   local owner = state.win
-  state.files_win, state.render_files = require("locoreview.file_view").open(
+  local files = require("locoreview.file_view").tab(
     owner,
     function() return state.layout end,
     state.incremental,
@@ -673,23 +673,26 @@ function M.show_files()
       if header then mark(header) end
     end
   )
+
+  local entry = state.layout.positions[focused()]
+  local comments = require("locoreview.comment_view").tab(
+    state.ctx,
+    function() return state.items end,
+    entry and (entry.item.thread or entry.item.id)
+  )
+  state.list_win, state.render_list, state.select_tab =
+    require("locoreview.list").open(owner, { files, comments }, index)
 end
 
-function M.show_comments()
-  if not M.is_open() or not current_review() then return end
-  if state.comments_win and vim.api.nvim_win_is_valid(state.comments_win) then
-    return vim.api.nvim_set_current_win(state.comments_win)
-  end
-  local entry = state.layout.positions[focused()]
-  state.comments_win =
-    require("locoreview.comment_view").open(state.ctx, entry and (entry.item.thread or entry.item.id))
-end
+function M.show_files() show_list(1) end
+function M.show_comments() show_list(2) end
 
 function M.show_mode()
   if M.is_open() then M.refresh(nil, not state.incremental) end
 end
 
 local function attach_maps()
+  vim.api.nvim_buf_create_user_command(state.buf, "ReviewList", M.show_comments, { desc = "Browse review comments" })
   vim.api.nvim_buf_create_user_command(state.buf, "ReviewReset", reset, { desc = "Clear marks for this comparison" })
   local bind
   bind, state.help = require("locoreview.help").attach(
@@ -780,7 +783,6 @@ local function attach_maps()
     end
     choose(loc.comments, "Reply to thread", reply)
   end, "Reply inline")
-  map("L", M.show_comments, "Browse comments")
   map("H", M.show_handoff, "Open agent handoff")
   map("A", M.show_runs, "View agent runs")
   map("go", function()
@@ -821,7 +823,7 @@ local function attach_maps()
     draw_cards()
   end, "Toggle compact comments")
   map("W", M.show_whitespace, "Whitespace · hide trailing / show all / ignore all")
-  map("F", M.show_files, "Browse changed files")
+  map("F", M.show_files, "Browse files and comments")
   map("m", function() mark() end, "Mark / unmark reviewed")
   local function pair(key, label, move)
     map("[" .. key, function() move(-1) end, "Previous " .. label)
@@ -977,7 +979,7 @@ function M.refresh(items, incremental)
   state.review, state.needs_refresh, state.filter = review, false, whitespace
   if changed_context then
     saved = nil
-    for _, key in ipairs({ "handoff_win", "runs_win", "comments_win", "files_win" }) do
+    for _, key in ipairs({ "handoff_win", "runs_win", "list_win" }) do
       if state[key] and vim.api.nvim_win_is_valid(state[key]) then vim.api.nvim_win_close(state[key], true) end
     end
     state.update_handoff = nil
@@ -1030,7 +1032,7 @@ function M.refresh(items, incremental)
   end
   paint(rendered, target, column, unfolded)
   sync_runs(true)
-  if state.files_win and vim.api.nvim_win_is_valid(state.files_win) then state.render_files() end
+  if state.list_win and vim.api.nvim_win_is_valid(state.list_win) then state.render_list() end
   return true
 end
 
@@ -1066,7 +1068,7 @@ function M.open(base, incremental)
     local function refresh_visible()
       if state ~= review or not state.needs_refresh or not M.is_open() then return end
       local current = vim.api.nvim_get_current_win()
-      if current ~= state.win and current ~= state.files_win then return end
+      if current ~= state.win and current ~= state.list_win then return end
       state.needs_refresh = false
       M.refresh()
     end

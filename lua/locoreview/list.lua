@@ -3,26 +3,33 @@ local M = {}
 local api = vim.api
 local panel = require("locoreview.panel")
 
-function M.open(owner, options)
+function M.open(owner, tabs, active, on_close)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   local group = api.nvim_create_augroup("locoreview_list_" .. buf, {})
   panel.setup(group)
   local win, visible
-  local filter, query = options.filter or 1, ""
+  local options = tabs[active]
+  local combined = #tabs > 1
+  local function map(key, fn) vim.keymap.set("n", key, fn, { buffer = buf, silent = true }) end
   local function close()
     if win and api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
   end
   local function selected()
     if win then return visible[api.nvim_win_get_cursor(win)[1]] end
   end
-  local function render()
-    if win and not api.nvim_win_is_valid(win) then return end
-    local current = selected()
-    local key = current and current.key or not win and options.initial
-    local previous = win and api.nvim_win_get_cursor(win)[1] or 3
-    local width = options.wide and panel.preview_width(vim.o.columns, 6)
-      or math.max(1, math.min(100, vim.o.columns - 6))
+  local function render(index)
+    if win then
+      if not api.nvim_win_is_valid(win) then return end
+      local current = selected()
+      options.initial = current and current.key
+      options.row = api.nvim_win_get_cursor(win)[1]
+    end
+    if index then
+      active, options = index, tabs[index]
+    end
+    local filter, query = options.filter or 1, options.query or ""
+    local width = panel.preview_width(vim.o.columns, 6)
     local lines, spans, target = { "" }, {}
     visible = {}
     local function part(text, color)
@@ -33,10 +40,22 @@ function M.open(owner, options)
     local function row(id, value)
       table.insert(lines, "")
       visible[#lines] = { key = id, value = value }
-      if key == id then target = #lines end
+      if options.initial == id then target = #lines end
+    end
+    if combined then
+      for _, tab in ipairs(tabs) do
+        part(
+          "  " .. tab.name:gsub("^%l", string.upper) .. " ",
+          tab == options and "LocoReviewBarMode" or "LocoReviewSubtle"
+        )
+      end
     end
     local title, note, draw = options.content(width, part)
     table.insert(lines, "")
+    if combined then
+      part("  f", "LocoReviewAction")
+      part(" Filter ", "LocoReviewSubtle")
+    end
     for index, name in ipairs(options.filters) do
       part("  " .. name .. " ", filter == index and "LocoReviewAction" or "LocoReviewSubtle")
     end
@@ -48,7 +67,7 @@ function M.open(owner, options)
     draw(filter, query:lower(), row)
     if #lines == 2 then table.insert(lines, "  No matching " .. options.name) end
     local height = math.min(#lines, math.max(1, vim.o.lines - 6))
-    local hints = { "Enter Jump", "Tab Filter", "/ Search", "q Close" }
+    local hints = { "Enter Go", combined and "Tab Select" or "Tab Filter", "/ Search", "q Close" }
     if options.mark then table.insert(hints, 2, "m Reviewed") end
     local cfg = {
       relative = "editor",
@@ -77,19 +96,33 @@ function M.open(owner, options)
     else
       api.nvim_win_set_config(win, cfg)
     end
-    api.nvim_win_set_cursor(win, { target or math.max(3, math.min(previous, #lines)), 0 })
+    api.nvim_win_set_cursor(win, { target or math.max(3, math.min(options.row or 3, #lines)), 0 })
   end
-  render()
-  local function map(key, fn) vim.keymap.set("n", key, fn, { buffer = buf, silent = true }) end
-  map("<Tab>", function()
-    filter = filter % #options.filters + 1
-    if options.on_filter then options.on_filter(filter) end
+  local function select_tab(index)
+    if options.mark and win then vim.keymap.del("n", "m", { buffer = buf }) end
+    render(index)
+    if options.mark then
+      map("m", function()
+        local item = selected()
+        if item then
+          options.mark(item.value)
+          render()
+        end
+      end)
+    end
+  end
+  select_tab(active)
+  if combined then map("<Tab>", function() select_tab(active % #tabs + 1) end) end
+  map(combined and "f" or "<Tab>", function()
+    options.filter = (options.filter or 1) % #options.filters + 1
+    if options.on_filter then options.on_filter(options.filter) end
     render()
   end)
   map("/", function()
-    vim.ui.input({ prompt = "Search " .. options.name .. ": ", default = query }, function(text)
+    local tab = options
+    vim.ui.input({ prompt = "Search " .. tab.name .. ": ", default = tab.query or "" }, function(text)
       if text and api.nvim_win_is_valid(win) then
-        query = text
+        tab.query = text
         render()
       end
     end)
@@ -98,20 +131,11 @@ function M.open(owner, options)
     local item = selected()
     if item then options.jump(item.value, close) end
   end)
-  if options.mark then
-    map("m", function()
-      local item = selected()
-      if item then
-        options.mark(item.value)
-        render()
-      end
-    end)
-  end
   map("q", close)
   map("<Esc>", close)
-  api.nvim_create_autocmd("VimResized", { group = group, callback = render })
+  api.nvim_create_autocmd("VimResized", { group = group, callback = function() render() end })
   local function cleanup()
-    if options.on_close then options.on_close() end
+    if on_close then on_close() end
     api.nvim_del_augroup_by_id(group)
   end
   api.nvim_create_autocmd("WinClosed", {
@@ -123,7 +147,7 @@ function M.open(owner, options)
     end,
   })
   api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, once = true, callback = cleanup })
-  return win, render
+  return win, render, select_tab
 end
 
 return M

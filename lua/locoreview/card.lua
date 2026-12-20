@@ -58,12 +58,16 @@ function M.append(lines, item, width, assignment, compact, saved, expanded)
         for _, char in ipairs(vim.fn.split(line, "\\zs")) do
           local size = vim.fn.strdisplaywidth(char)
           if cells + size > inner then
-            row(part, group)
-            part, cells = "", 0
+            -- Carry the last word over unless it needs a whole line by itself.
+            local head, tail = (part .. char):match("^(.*%S) +([^ ]*)$")
+            row(head or part, group)
+            part = tail or char
+            cells = vim.fn.strdisplaywidth(part)
+          else
+            part, cells = part .. char, cells + size
           end
-          part, cells = part .. char, cells + size
         end
-        row(part, group)
+        if part ~= "" then row(part, group) end
       end
     end
   end

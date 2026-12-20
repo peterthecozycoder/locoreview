@@ -16,6 +16,24 @@ describe("agent handoff", function()
   before_each(function() ctx = fixture.start() end)
   after_each(fixture.stop)
 
+  it("uses a larger window for both the checklist and prompt preview", function()
+    local issue = string.rep("review this ", 9) .. "change"
+    assert(store.mutate(ctx.review_file, ids[1], store.update, { issue = issue }))
+    pr.open()
+    press("H")
+    local columns, height = vim.o.columns, vim.o.lines
+    vim.o.columns, vim.o.lines = 190, 55
+    api.nvim_exec_autocmds("VimResized", {})
+    local checklist, text = api.nvim_win_get_config(0), lines()
+    press("<Tab>")
+    local preview = api.nvim_win_get_config(0)
+    vim.o.columns, vim.o.lines = columns, height
+    assert.matches(issue, text, 1, true)
+    assert.equals(checklist.width, preview.width)
+    assert.is_true(preview.height > 12)
+    assert.is_true(preview.row + preview.height + 2 <= 55)
+  end)
+
   it("keeps inline feedback on the focused thread and includes it in a fresh handoff", function()
     pr.open()
     press("]o")

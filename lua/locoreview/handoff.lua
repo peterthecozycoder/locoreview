@@ -180,10 +180,11 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
   local function layout()
     local available_width = api.nvim_win_get_width(owner)
     local available_height = api.nvim_win_get_height(owner) - vim.fn.getwininfo(owner)[1].winbar
-    local width = math.max(1, math.min(96, available_width - 4))
+    local width = style.preview_width(available_width, 4)
     local content_height = math.max(2, available_height - 6)
     local height = math.min(#rows, content_height - 1, math.max(first_comment, math.ceil(content_height / 2)))
-    local preview_height = math.max(1, math.min(12, content_height - height))
+    local preview_room = math.floor(content_height * 0.85) - height
+    local preview_height = math.min(content_height - height, math.max(12, preview_room))
     local top = math.max(0, math.floor((available_height - height - preview_height - 4) / 2))
     local list = {
       relative = "win",
@@ -226,6 +227,7 @@ function M.open(owner, entries, path, ctx, active, refresh_review)
   vim.wo[win].wrap = false
   vim.wo[preview_win].wrap = true
   vim.wo[preview_win].linebreak = true
+  vim.wo[preview_win].breakindent = true
 
   local function footer(width, count, unchecked)
     local hints = { "Ctrl-R " .. action }
