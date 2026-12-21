@@ -4,12 +4,8 @@ local ui = require("locoreview.ui")
 local util = require("locoreview.util")
 local panel = require("locoreview.panel")
 local intents = require("locoreview.types").INTENTS
-local intent_choices = {}
-for _, value in ipairs({ "bug", "question", "suggestion", "nit", "" }) do
-  table.insert(intent_choices, { name = intents[value] or "Comment", value = value })
-end
+local next_intent = { [""] = "bug", bug = "question", question = "suggestion", suggestion = "nit", nit = "" }
 local next_priority = { low = "medium", medium = "high", high = "low" }
-local next_status = { open = "fixed", fixed = "blocked", blocked = "wontfix", wontfix = "open" }
 
 local function scratch()
   local buf = api.nvim_create_buf(false, true)
@@ -24,7 +20,7 @@ end
 
 local function field(text)
   local buf = scratch()
-  vim.b[buf].completion = false -- Keep blink.cmp from covering the / and @ menus.
+  vim.b[buf].completion = false -- Keep blink.cmp from covering the @ menu.
   vim.bo[buf].filetype = "markdown"
   api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text or "", "\n", { plain = true }))
   return { buf = buf }
@@ -48,7 +44,7 @@ function M.open(item, on_submit)
   local initial = comment_text(item)
   local issue = field(initial)
   local severity = item.severity or "medium"
-  local status = item.id and item.status or nil
+  local priority_key = "p"
   local intent = item.intent or ""
   local templates = require("locoreview.config").get().comment_templates
   local range = tostring(item.line)
@@ -82,13 +78,20 @@ function M.open(item, on_submit)
     height = math.min(limit - 2 - preview, math.max(3, height))
     local total = 2 + height + preview
     local row, col = math.floor((vim.o.lines - total) / 2) - 1, math.floor((vim.o.columns - width) / 2) - 1
-    local dimensions = { width, row, col, height, preview, severity, intent, status }
+    local dimensions = { width, row, col, height, preview, severity, intent, priority_key }
     if vim.deep_equal(dimensions, last_layout) then return end
     last_layout = dimensions
     local title = item.id and "Edit " .. item.id or "New comment"
-    local hints = { "Ctrl-S Save" }
-    if #templates > 0 and width >= 50 then table.insert(hints, "@ Template") end
-    if width >= 44 then table.insert(hints, "Ctrl-C Discard") end
+    local hints = { "Ctrl-S Save", "Ctrl-C Discard" }
+    local function add(label)
+      if api.nvim_strwidth(table.concat(hints, " · ") .. " · " .. label) + 2 <= width then
+        table.insert(hints, #hints, label)
+      end
+    end
+    add("Tab Switch")
+    add(priority_key .. " Priority")
+    if #templates > 0 then add("@ Template") end
+    if width < 30 then table.remove(hints) end
     local cfg = {
       relative = "editor",
       style = "minimal",
@@ -118,14 +121,8 @@ function M.open(item, on_submit)
       lines[i] = ""
     end
     local priority = " " .. severity:upper() .. " "
-    local full = width >= 80 or not status and width >= 58
     local intent_label = intents[intent] or "Comment"
-    local meta = "  " .. intent_label .. (full and "  / Type" or width >= 44 and "  /" or "")
-    if status then
-      meta = meta .. "    " .. ui.statuses[status] .. (full and "  Ctrl-T Status" or width >= 44 and "  ^T" or "")
-    end
-    local suffix = (full and "Tab Priority " or width >= 44 and "Tab " or "") .. priority .. "  "
-    lines[1] = panel.pad(meta, width - #suffix) .. suffix
+    lines[1] = panel.pad("  " .. intent_label, width - #priority - 2) .. priority .. "  "
     local code = {}
     for i = 1, preview do
       code[i] = selected[i]
@@ -139,11 +136,6 @@ function M.open(item, on_submit)
     panel.clear(buf)
     panel.line(buf, 1, "LocoReviewFile")
     panel.span(buf, 1, 2, 2 + #intent_label, "LocoReviewAction")
-    local slash = lines[1]:find("/", 1, true)
-    if slash then panel.span(buf, 1, slash - 1, slash + (full and #" Type" or 0), "LocoReviewSubtle") end
-    for start, stop in lines[1]:gmatch("()Ctrl%-%u %a+()") do
-      panel.span(buf, 1, start - 1, stop - 1, "LocoReviewSubtle")
-    end
     panel.span(buf, 1, #lines[1] - #priority - 2, #lines[1] - 2, "LocoReview" .. severity:gsub("^%l", string.upper))
     for i = 1, preview do
       local number = "  " .. (item.line + i - 1) .. " │"
@@ -178,7 +170,7 @@ function M.open(item, on_submit)
   end
 
   local function submit()
-    local fields = { issue = value(issue), severity = severity, status = status }
+    local fields = { issue = value(issue), severity = severity }
     if item.requested_change and item.requested_change ~= "" then
       if fields.issue == initial then
         fields.issue = item.issue
@@ -198,38 +190,44 @@ function M.open(item, on_submit)
     if intent == "" and t.intent then intent = t.intent end
     layout()
   end
-  local function apply_intent(choice, input, start)
-    replace_query(input, start)
-    intent = choice.value
-    layout()
-  end
-  local sources = { ["/"] = { title = "Type", items = intent_choices, accept = apply_intent } }
-  if #templates > 0 then sources["@"] = { title = "Templates", items = templates, accept = apply_template } end
 
   layout()
   api.nvim_set_current_win(issue.win)
   layout()
   api.nvim_create_autocmd("VimResized", { group = group, callback = layout })
+  api.nvim_create_autocmd({ "InsertEnter", "InsertLeave" }, {
+    group = group,
+    buffer = issue.buf,
+    callback = function(event)
+      priority_key = event.event == "InsertEnter" and "Ctrl-P" or "p"
+      layout()
+    end,
+  })
   api.nvim_create_autocmd("WinClosed", {
     group = group,
     pattern = { tostring(frame), tostring(issue.win) },
     callback = function() vim.schedule(close) end,
   })
-  local function map(key, action, desc)
-    vim.keymap.set({ "n", "i" }, key, action, { buffer = issue.buf, silent = true, desc = desc })
+  local function map(key, action, desc, mode)
+    vim.keymap.set(mode or { "n", "i" }, key, action, { buffer = issue.buf, silent = true, desc = desc })
   end
   map("<C-s>", submit, "Save comment")
   map("<Tab>", function()
+    intent = next_intent[intent]
+    layout()
+  end, "Switch comment type")
+  local function cycle_priority()
     severity = next_priority[severity]
     layout()
-  end, "Cycle priority")
-  if status then map("<C-t>", function()
-    status = next_status[status]
-    layout()
-  end, "Cycle status") end
+  end
+  map("p", cycle_priority, "Cycle priority", "n")
+  map("<C-p>", cycle_priority, "Cycle priority", "i")
   map("<C-c>", close, "Discard draft")
-  vim.keymap.set("n", "q", close, { buffer = issue.buf, silent = true })
-  issue.dismiss = require("locoreview.completion").attach(issue, sources, group)
+  map("q", close, "Discard draft", "n")
+  if #templates > 0 then
+    local sources = { ["@"] = { title = "Templates", items = templates, accept = apply_template } }
+    issue.dismiss = require("locoreview.completion").attach(issue, sources, group)
+  end
   api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, { group = group, buffer = issue.buf, callback = layout })
   vim.cmd("startinsert")
   return issue.buf, issue.win, frame

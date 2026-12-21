@@ -58,7 +58,7 @@ describe("review store", function()
     assert.is_truthy(err)
   end)
 
-  it("allows the editor to correct a closed status and clears assignment on reopen", function()
+  it("allows a closed status to be corrected and clears assignment on reopen", function()
     local items, item = assert(store.insert({}, {
       file = "a.lua",
       line = 1,

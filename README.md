@@ -70,16 +70,15 @@ Reopening the same comparison restores your position.
 ### Add a comment
 
 Press `c` on a code line in the diff. Write the problem and any proposed fix
-in one comment. Press **Tab** to change the priority and **Ctrl-S** to save.
+in one comment. Press **Tab** to switch the comment type and **Ctrl-S** to save.
 
 ![A single comment on line 4 with the original code, Bug type and high priority](doc/screenshots/add.png)
 
 | In the editor | Action |
 | --- | --- |
-| **Tab** | Cycle priority |
-| `/` | Pick a type. Try `/bu` then **Enter** for Bug, or `/comment` to clear the label |
+| **Tab** | Switch type. Cycle back to Comment to clear the label |
+| `p` in Normal mode or **Ctrl-P** in Insert mode | Cycle priority |
 | **@** | Find a [comment template](doc/guide.md#comment-templates). Try `@test`, then **↑** or **↓** and **Enter** |
-| **Ctrl-T** | Change status when editing an existing comment |
 | **Ctrl-S** / **Ctrl-C** | Save or discard the draft |
 
 ### Track reviewed files

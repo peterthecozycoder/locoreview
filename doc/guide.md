@@ -10,7 +10,7 @@ Start Neovim inside your Git repository. For this walkthrough, use a tracked fil
 
 1. Run `:ReviewPR`. Press `F`, move to the file you changed with `j` or `k` and press **Enter**.
 2. Press `]c` to reach a hunk. Move to a changed line and press `c`.
-3. Write a comment. Press **Tab** to change its priority and **Ctrl-S** to save.
+3. Write a comment. Press **Tab** to switch its type and **Ctrl-S** to save.
 4. Press `F`, **Tab**, then **Enter** to jump back to that comment in the diff.
 5. Press `m` to mark the file reviewed. Use `]u` to find the next file needing review or `q` to close the diff.
 
@@ -153,17 +153,16 @@ Write the problem and any proposed fix in one multiline comment. The editor star
 
 | Key | What happens |
 | --- | --- |
-| **Tab** | Cycle priority through Low, Medium and High. |
-| `/` in Insert mode | Choose Question, Suggestion, Bug, Nit or Comment. |
+| **Tab** | Switch from Comment to Bug, Question, Suggestion, Nit and back to Comment. |
+| `p` in Normal mode or **Ctrl-P** in Insert mode | Cycle priority through Low, Medium and High. |
 | **@** in Insert mode | Find a [comment template](#comment-templates) by name. |
-| **Ctrl-T** when editing | Cycle status through Open, Resolved, Blocked and Won’t fix. |
 | **Ctrl-S** | Save the comment and close the editor. |
 | **Ctrl-C** or `q` in Normal mode | Discard the draft. |
 | **Esc** in Insert mode | Return to Normal mode and keep the draft open. |
 
-Type `/` at the start of a line or after whitespace. Use **↑** or **↓** and **Enter** to select a type. Try `/bu` for Bug or `/comment` to clear the label. **Esc** dismisses the menu and keeps the text.
+Switch back to **Comment** to clear the type label. Editing leaves the thread’s status unchanged. Press `f` in the diff to resolve or reopen it.
 
-![Editing a comment with its status and priority](screenshots/editor.png)
+![Editing a comment with its type and priority](screenshots/editor.png)
 
 If a save fails, the draft stays open. If someone else edited the same comment, keep a copy of your draft and check the latest version before applying your changes.
 

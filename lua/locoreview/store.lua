@@ -96,8 +96,6 @@ local function unassign(item)
   item.assigned_to, item.assigned_run_uid = nil, nil
 end
 
--- The full editor can correct any status directly. Quick actions use
--- transition() below to restrict changes to closing or reopening a comment.
 function M.update(items, id, fields)
   local updated_items = util.deepcopy(items or {})
   for index, item in ipairs(updated_items) do
