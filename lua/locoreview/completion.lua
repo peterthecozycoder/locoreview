@@ -3,7 +3,7 @@ local api = vim.api
 local panel = require("locoreview.panel")
 
 local function draw(win, start, matches, index, source)
-  local width = math.min(32, vim.o.columns - 2)
+  local width = math.min(source.width or 32, vim.o.columns - 2)
   local row = vim.fn.screenpos(0, vim.fn.line("."), vim.fn.col(".")).row
   local below = vim.o.lines - vim.o.cmdheight - row
   local above = row - 1
@@ -28,7 +28,9 @@ local function draw(win, start, matches, index, source)
   local lines = {}
   for i = first, first + height - 1 do
     local prefix = i == index and " › " or "   "
-    table.insert(lines, prefix .. panel.clip(matches[i].item.name, width - 4))
+    local item = matches[i].item
+    local label = item.name .. (item.preview and "  " .. item.preview or "")
+    table.insert(lines, prefix .. panel.clip(label, width - 4))
   end
   if not win then
     local buf = api.nvim_create_buf(false, true)
@@ -72,6 +74,14 @@ function M.attach(input, sources, group)
     hide()
   end
 
+  local function match(items, needle)
+    matches, index = {}, 1
+    for _, t in ipairs(items) do
+      local from, to = vim.fn.tolower(t.name):find(needle, 1, true)
+      if from then table.insert(matches, { item = t, from = from, to = to }) end
+    end
+  end
+
   -- Typeahead can reach Enter before TextChangedI runs. Match the live token.
   local function filter()
     local row, col = unpack(api.nvim_win_get_cursor(input.win))
@@ -85,12 +95,8 @@ function M.attach(input, sources, group)
       local changed = api.nvim_buf_get_changedtick(input.buf)
       if changed == tick then return dismiss() end
       tick = changed
-      query, matches, index = token, {}, 1
-      local needle = vim.fn.tolower(token:sub(2))
-      for _, t in ipairs(source.items) do
-        local from, to = vim.fn.tolower(t.name):find(needle, 1, true)
-        if from then table.insert(matches, { item = t, from = from, to = to }) end
-      end
+      query = token
+      match(source.items, vim.fn.tolower(trigger == "/" and token or token:sub(2)))
     end
     if #matches == 0 then return hide() end
     return true
@@ -102,9 +108,17 @@ function M.attach(input, sources, group)
   end
 
   local function choose()
+    local item = matches[index].item
+    if item.choices then
+      if #item.choices > 1 then
+        match(item.choices, "")
+        return move(0)
+      end
+      item = item.choices[1]
+    end
     local col = start[2]
     dismiss()
-    source.accept(matches[index].item, input, col)
+    source.accept(item, input, col)
   end
 
   -- Borrow navigation keys only for the active query.

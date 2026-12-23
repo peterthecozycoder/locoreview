@@ -145,7 +145,7 @@ function M.build(files, items, base, resolve, read_legacy, statuses, incremental
           append(line.text, "Comment")
         else
           local old = line.type == "remove"
-          append(line.text, old and "DiffDelete" or (line.type == "add" and "DiffAdd" or nil), {
+          append(line.text, nil, {
             file = old and file.old_file or file.file,
             line = old and line.old_line or line.new_line,
             side = old and "old" or "new",

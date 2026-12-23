@@ -38,6 +38,38 @@ describe("review checkpoints", function()
     vim.fn.delete(tmp, "rf")
   end)
 
+  it("builds each untracked patch once and reuses it until the file changes", function()
+    fs.write("new.lua", "first")
+    local diff = require("locoreview.git_diff")
+    local original, builds = diff.between, 0
+    diff.between = function(...)
+      builds = builds + 1
+      return original(...)
+    end
+    local view = capture()
+    local _, _, refreshed = checkpoints.capture(ctx, view)
+    fs.write("new.lua", "later")
+    local files = checkpoints.capture(ctx, refreshed)
+    diff.between = original
+    assert.equals(2, builds)
+    assert.equals("+later", files[#files].hunks[1].lines[1].text)
+  end)
+
+  it("rejects an untracked edit made after the first diff, even when the size is unchanged", function()
+    local diff = require("locoreview.git_diff")
+    local original = diff.parse
+    fs.write("new.lua", "first")
+    diff.parse = function(...)
+      local files, err = original(...)
+      diff.parse = original
+      fs.write("new.lua", "later")
+      return files, err
+    end
+    local _, err, view = checkpoints.capture(ctx)
+    assert.equals(checkpoints.stale, err)
+    assert.is_nil(view)
+  end)
+
   it("merges independent marks, rejects stale writers and resets atomically", function()
     local one, two, three = capture(), capture(), capture()
     assert(mark(one, "a"))

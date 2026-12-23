@@ -156,6 +156,7 @@ Write the problem and any proposed fix in one multiline comment. The editor star
 | **Tab** | Switch from Comment to Bug, Question, Suggestion, Nit and back to Comment. |
 | `p` in Normal mode or **Ctrl-P** in Insert mode | Cycle priority through Low, Medium and High. |
 | **@** in Insert mode | Find a [comment template](#comment-templates) by name. |
+| **/** in Insert mode | Insert a [diagnostic](#diagnostics) from the selected line or range in a new comment. |
 | **Ctrl-S** | Save the comment and close the editor. |
 | **Ctrl-C** or `q` in Normal mode | Discard the draft. |
 | **Esc** in Insert mode | Return to Normal mode and keep the draft open. |
@@ -276,6 +277,7 @@ With lazy.nvim, put the settings below in `opts`. With another plugin manager, p
 | `ignore_whitespace` | `"trailing"` | Hide trailing whitespace changes. Set `false` for exact changes or `true` to ignore all whitespace. |
 | `builtin_comment_templates` | `true` | Include the 11 [built-in templates](#comment-templates). |
 | `comment_templates` | `{}` | Add your own [comment templates](#comment-templates) after the built-ins. |
+| `diagnostic_fixes` | `{}` | Append a [suggested fix](#diagnostics) for a diagnostic's source and code. |
 | `default_severity` / `default_author` | `"medium"` / unset | Set the priority and author for new comments. |
 | `keymaps` | `true` | Set to `false` to turn off global shortcuts, or override `add`, `add_range`, `show`, `list` and `pr`. Commands and local view shortcuts still work. |
 | `signs` | `{ enabled = true, priority = 20 }` | Control comment markers in source files. |
@@ -310,6 +312,29 @@ comment_templates = {
 ```
 
 Set `builtin_comment_templates = false` to use only your own templates. With no custom entries, this disables **@**. If you previously used `comment_templates = {}` to disable templates, switch to `builtin_comment_templates = false`.
+
+### Diagnostics
+
+Open a new comment with `<leader>ra` on a line or Visual selection. Type `/` at the start of a line or after whitespace, then press **Enter** on `/diagnostic`. You can also type `/dia` and press **Enter**. If several diagnostics overlap the selection, choose one with **↑** or **↓** and press **Enter** again. **Esc** hides the menu and keeps what you typed.
+
+The editor uses the diagnostics Neovim has when you open the draft. In a diff, `c` offers the same menu for current lines that match a loaded source buffer. Without a matching diagnostic, `/` stays literal.
+
+The diagnostic replaces only the slash query. To include a suggested fix as a second paragraph, add `diagnostic_fixes` to your setup options. Match the exact source and code reported by Neovim, including capitalization.
+
+```lua
+diagnostic_fixes = {
+  ["Ruff:ANN001"] = "Add an explicit type annotation for this argument.",
+  ["eslint:no-unused-vars"] = "Remove the unused variable.",
+},
+```
+
+For example, the Ruff preset produces this editable draft.
+
+> Ruff [ANN001] Missing type annotation for function argument `request`
+>
+> Add an explicit type annotation for this argument.
+
+Edit the text and press **Ctrl-S** to save the review comment. The source code stays unchanged.
 
 ### Default models
 

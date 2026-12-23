@@ -79,6 +79,7 @@ in one comment. Press **Tab** to switch the comment type and **Ctrl-S** to save.
 | **Tab** | Switch type. Cycle back to Comment to clear the label |
 | `p` in Normal mode or **Ctrl-P** in Insert mode | Cycle priority |
 | **@** | Find a [comment template](doc/guide.md#comment-templates). Try `@test`, then **↑** or **↓** and **Enter** |
+| **/** | Insert a [diagnostic](doc/guide.md#diagnostics) in a new comment. Type `/dia` and press **Enter** |
 | **Ctrl-S** / **Ctrl-C** | Save or discard the draft |
 
 ### Track reviewed files

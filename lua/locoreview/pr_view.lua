@@ -547,6 +547,7 @@ local function diff_help(labels, all)
     add("Tab", "Switch comment type")
     add("p / Ctrl-P", "Priority (Normal / Insert)")
     add("@", "Template")
+    add("/diagnostic", "Insert a source diagnostic")
     add("Ctrl-S / Ctrl-C", "Save / discard")
     group("Handoff")
     add("Space / a", "Select one / all")
@@ -588,14 +589,24 @@ local function build_layout()
   return rendered
 end
 
+local function paint_visible()
+  if not state.paint_visible or not M.is_open() then return end
+  for _, win in ipairs(vim.fn.win_findbuf(state.buf)) do
+    if vim.api.nvim_win_get_tabpage(win) == vim.api.nvim_get_current_tabpage() then
+      vim.api.nvim_win_call(win, state.paint_visible)
+    end
+  end
+end
+
 local function paint(rendered, target, column, unfolded)
   local lines = rendered.lines
   vim.bo[state.buf].modifiable = true
   vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
   vim.bo[state.buf].modifiable = false
-  style.paint(state.buf, ns, rendered)
+  state.paint_visible = style.paint(state.buf, ns, rendered)
   vim.api.nvim_win_set_cursor(state.win, { target, column or 0 })
   collapse_reviewed(unfolded)
+  paint_visible()
 end
 
 local function unfolded_files()
@@ -727,7 +738,17 @@ local function attach_maps()
       local original = loc.comments[1]
       commands.add_at(original.file, original.line, original.end_line, original.line_ref, original.anchor)
     else
-      commands.add_at(loc.file, loc.line, nil, loc.side, anchor.capture(loc.content, loc.line))
+      local source
+      if loc.side == "new" then
+        local buf = vim.fn.bufnr(state.ctx.root .. "/" .. loc.file)
+        if
+          vim.api.nvim_buf_is_loaded(buf)
+          and vim.api.nvim_buf_get_lines(buf, loc.line - 1, loc.line, false)[1] == loc.content[loc.line]
+        then
+          source = buf
+        end
+      end
+      commands.add_at(loc.file, loc.line, nil, loc.side, anchor.capture(loc.content, loc.line), source)
     end
   end, "Add comment")
   map("<CR>", function()
@@ -1108,6 +1129,19 @@ function M.open(base, incremental)
     vim.api.nvim_create_autocmd({ "WinScrolled", "TabEnter" }, { group = group, callback = update_animation })
     vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = stop_animation })
     local review = state
+    -- Folds can reveal new pages without a scroll or cursor event. Wait for
+    -- the redraw to finish so each split has its final visible range.
+    vim.api.nvim_set_decoration_provider(ns, {
+      on_win = function(_, _, buf)
+        if buf ~= review.buf or review.paint_pending then return false end
+        review.paint_pending = true
+        vim.schedule(function()
+          review.paint_pending = nil
+          if state == review then paint_visible() end
+        end)
+        return false
+      end,
+    })
     local function refresh_visible()
       if state ~= review or not state.needs_refresh or not M.is_open() then return end
       local current = vim.api.nvim_get_current_win()
@@ -1154,6 +1188,7 @@ function M.open(base, incremental)
       once = true,
       callback = function()
         if reveal then vim.fn.timer_stop(reveal) end
+        vim.api.nvim_set_decoration_provider(ns, {})
         vim.fn.timer_stop(poll)
         stop_animation()
         vim.api.nvim_del_augroup_by_id(group)

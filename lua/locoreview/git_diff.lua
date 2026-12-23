@@ -21,6 +21,7 @@
 ---@field metadata? string
 ---@field stats { added: integer, removed: integer }
 ---@field diff_hash string
+---@field target? table Working tree metadata for an untracked file.
 ---@field hunks Locoreview.Hunk[]
 
 local M = { context_size = 3 }
@@ -102,8 +103,10 @@ end
 ---@param base_ref string? Compare the merge base with head, or the working tree against head when nil.
 ---@param head string? Pinned target commit
 ---@param whitespace? boolean|"trailing"
+---@param root string? Repository root if already known
+---@param previous Locoreview.FileDiff[]? Earlier patches with the same whitespace setting
 ---@return Locoreview.FileDiff[]? files, string? error
-function M.parse(base_ref, head, whitespace)
+function M.parse(base_ref, head, whitespace, root, previous)
   if whitespace == nil then whitespace = require("locoreview.config").get().ignore_whitespace end
   local cmd = command(whitespace)
   head = head or "HEAD"
@@ -115,7 +118,7 @@ function M.parse(base_ref, head, whitespace)
 
   local files, detail = M.parse_lines(raw)
   if base_ref or not files then return files, detail end
-  local root = git.repo_root()
+  root = root or git.repo_root()
   local result = vim.system({ "git", "ls-files", "--others", "--exclude-standard", "-z" }, { cwd = root }):wait()
   if result.code ~= 0 then return nil, result.stderr end
   local review = require("locoreview.fs").review_file_path(root)
@@ -132,9 +135,13 @@ function M.parse(base_ref, head, whitespace)
       local target, why, bytes = checkout.working({ root = root }, path)
       if not target then return nil, why end
       if target.present then
-        local file = M.between({ path = path, present = false, mode = "000000" }, "", path, target, bytes, whitespace)
-        file.untracked, file.baseline = true, nil
-        file.diff_hash = path .. ":" .. target.mode .. ":" .. target.digest
+        -- Always read and hash the file. Only reuse the patch after verifying its identity.
+        local hash = path .. ":" .. target.mode .. ":" .. target.digest
+        local file = previous and previous[#files + 1]
+        if not file or file.diff_hash ~= hash then
+          file = M.between({ path = path, present = false, mode = "000000" }, "", path, target, bytes, whitespace)
+          file.untracked, file.baseline, file.target, file.diff_hash = true, nil, target, hash
+        end
         table.insert(files, file)
       end
     end

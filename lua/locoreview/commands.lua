@@ -31,7 +31,16 @@ function M.refresh(items, source_path)
   require("locoreview.pr_view").refresh(items)
 end
 
-function M.add_at(file, line, end_line, line_ref, anchor)
+local function diagnostics(buf, line, end_line)
+  if not buf then return {} end
+  if not end_line or end_line == line then return vim.diagnostic.get(buf, { lnum = line - 1 }) end
+  return vim.tbl_filter(
+    function(d) return d.lnum < end_line and (d.end_lnum or d.lnum) >= line - 1 end,
+    vim.diagnostic.get(buf)
+  )
+end
+
+function M.add_at(file, line, end_line, line_ref, anchor, source_buf)
   local path = review_path()
   if not path then return end
   local cfg = config.get()
@@ -42,6 +51,7 @@ function M.add_at(file, line, end_line, line_ref, anchor)
     end_line = end_line,
     anchor = anchor,
     line_ref = line_ref,
+    diagnostics = diagnostics(source_buf, line, end_line),
   }, function(fields)
     fields.commit = git.head()
     fields.anchor = anchor
@@ -86,7 +96,7 @@ local function add(opts)
     end
   end
   local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
-  M.add_at(file, line, end_line, nil, require("locoreview.anchor").capture(lines, line, end_line))
+  M.add_at(file, line, end_line, nil, require("locoreview.anchor").capture(lines, line, end_line), 0)
 end
 
 local function context()

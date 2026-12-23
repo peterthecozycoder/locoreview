@@ -20,6 +20,7 @@ M.defaults = {
   base_branch = nil,
   keymaps = true,
   default_severity = "medium",
+  diagnostic_fixes = {},
   builtin_comment_templates = true,
   comment_templates = {
     {
@@ -128,6 +129,13 @@ function M.normalize(opts)
 
   if not types.SEVERITY[normalized.default_severity] then
     return nil, string.format("invalid default_severity: %s", tostring(normalized.default_severity))
+  end
+
+  if type(normalized.diagnostic_fixes) ~= "table" then return nil, "diagnostic_fixes must be a table" end
+  for rule, fix in pairs(normalized.diagnostic_fixes) do
+    if type(rule) ~= "string" or not rule:match("^.+:.+$") or type(fix) ~= "string" or util.trim(fix) == "" then
+      return nil, "diagnostic_fixes must map source:code to non-empty text"
+    end
   end
 
   if type(normalized.builtin_comment_templates) ~= "boolean" then

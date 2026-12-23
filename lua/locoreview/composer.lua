@@ -18,9 +18,26 @@ local function comment_text(item)
   return item.issue or ""
 end
 
+local function diagnostic_choices(diagnostics, fixes)
+  local choices = {}
+  for _, d in ipairs(diagnostics) do
+    local source = d.source or ""
+    local code = d.code and tostring(d.code) or ""
+    local label = source ~= "" and source .. " " or ""
+    if code ~= "" then label = label .. "[" .. code .. "] " end
+    local text = label .. d.message
+    table.insert(choices, {
+      name = ("%d:%d  %s"):format(d.lnum + 1, d.col + 1, text:gsub("%s+", " ")),
+      issue = text,
+      requested_change = fixes[source .. ":" .. code],
+    })
+  end
+  return choices
+end
+
 local function field(text)
   local buf = scratch()
-  vim.b[buf].completion = false -- Keep blink.cmp from covering the @ menu.
+  vim.b[buf].completion = false -- Keep blink.cmp from covering the completion menu.
   vim.bo[buf].filetype = "markdown"
   api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text or "", "\n", { plain = true }))
   return { buf = buf }
@@ -46,7 +63,9 @@ function M.open(item, on_submit)
   local severity = item.severity or "medium"
   local priority_key = "p"
   local intent = item.intent or ""
-  local templates = require("locoreview.config").get().comment_templates
+  local config = require("locoreview.config").get()
+  local templates = config.comment_templates
+  local diagnostics = item.diagnostics or {}
   local range = tostring(item.line)
   if item.end_line and item.end_line > item.line then range = range .. "–" .. item.end_line end
   local location = item.file .. ":" .. range .. (item.line_ref == "old" and " (removed)" or "")
@@ -67,7 +86,7 @@ function M.open(item, on_submit)
   local last_layout
   local function layout()
     if frame and (not api.nvim_win_is_valid(frame) or not api.nvim_win_is_valid(issue.win)) then return end
-    local width = math.max(6, math.min(84, vim.o.columns - 4))
+    local width = math.max(6, math.min(#diagnostics > 0 and 90 or 84, vim.o.columns - 4))
     local limit = math.max(5, vim.o.lines - 6)
     local preview = math.min(#selected, 3, math.max(0, limit - 5))
     local height = api.nvim_buf_line_count(issue.buf)
@@ -90,6 +109,7 @@ function M.open(item, on_submit)
     end
     add("Tab Switch")
     add(priority_key .. " Priority")
+    if #diagnostics > 0 then add("/ Diagnostic") end
     if #templates > 0 then add("@ Template") end
     if width < 30 then table.remove(hints) end
     local cfg = {
@@ -224,10 +244,19 @@ function M.open(item, on_submit)
   map("<C-p>", cycle_priority, "Cycle priority", "i")
   map("<C-c>", close, "Discard draft")
   map("q", close, "Discard draft", "n")
-  if #templates > 0 then
-    local sources = { ["@"] = { title = "Templates", items = templates, accept = apply_template } }
-    issue.dismiss = require("locoreview.completion").attach(issue, sources, group)
+  local sources = {}
+  if #templates > 0 then sources["@"] = { title = "Templates", items = templates, accept = apply_template } end
+  if #diagnostics > 0 then
+    local choices = diagnostic_choices(diagnostics, config.diagnostic_fixes)
+    local preview = #choices == 1 and choices[1].name or ("Choose from %d diagnostics"):format(#choices)
+    sources["/"] = {
+      title = "Diagnostics",
+      width = 72,
+      items = { { name = "/diagnostic", preview = preview, choices = choices } },
+      accept = apply_template,
+    }
   end
+  if next(sources) then issue.dismiss = require("locoreview.completion").attach(issue, sources, group) end
   api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, { group = group, buffer = issue.buf, callback = layout })
   vim.cmd("startinsert")
   return issue.buf, issue.win, frame

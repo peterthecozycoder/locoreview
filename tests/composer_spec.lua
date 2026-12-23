@@ -157,8 +157,8 @@ describe("comment editor", function()
     press("<C-s>")
     assert.are.same({ issue = "Suffix", severity = "high" }, submitted)
   end)
-  it("keeps slash commands literal and restores priority after template navigation", function()
-    open()
+  it("keeps paths and unknown commands literal and restores priority after template navigation", function()
+    open({ diagnostics = { { lnum = 3, col = 0, message = "Check this" } } })
     keys("i/a/b<CR>https://example.com/q<CR>/bu<CR>@miss<C-p><CR><C-p><Esc>")
     press("<C-s>")
     assert.are.equal("high", submitted.severity)
@@ -166,6 +166,31 @@ describe("comment editor", function()
       "/a/b\nhttps://example.com/q\n/bu\nWhat test would catch a regression here? Add a focused test for the observable behavior.",
       submitted.issue
     )
+  end)
+  it("keeps the slash query on dismissal and shares navigation with templates", function()
+    open({
+      diagnostics = {
+        { lnum = 3, col = 0, message = "First" },
+        { lnum = 3, col = 2, message = "Second" },
+      },
+      intent = "bug",
+      issue = "Suffix",
+    })
+    assert.matches("/ Diagnostic", require("tests.helpers").footer(frame), 1, true)
+    keys("i/dia<CR><Down><Esc> @miss<CR> /d<CR><C-p><CR><C-p> <Esc>")
+    press("<C-s>")
+    assert.are.equal(
+      "/dia What test would catch a regression here? Add a focused test for the observable behavior. Second Suffix",
+      submitted.issue
+    )
+    assert.are.equal("high", submitted.severity)
+    assert.are.equal("bug", submitted.intent)
+  end)
+  it("leaves /diagnostic literal without diagnostics", function()
+    open()
+    keys("i/diagnostic<CR>next<Esc>")
+    press("<C-s>")
+    assert.are.equal("/diagnostic\nnext", submitted.issue)
   end)
   it("saves a multiline comment with no required suggestion", function()
     open()

@@ -96,6 +96,28 @@ describe("PR review", function()
     commands.add_at = original_add
     assert.are.same({ "old.lua", 2, "old" }, added)
   end)
+  it("offers diagnostics only for matching current lines in a loaded source buffer", function()
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_name(buf, vim.fn.getcwd() .. "/new.lua")
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "", "new" })
+    local ns = vim.api.nvim_create_namespace("test.diff.diagnostics")
+    vim.diagnostic.set(ns, buf, { { lnum = 1, col = 0, message = "Check new" } })
+    local function draft(row)
+      vim.api.nvim_win_set_cursor(0, { row, 0 })
+      press("c")
+      require("tests.helpers").keys("i/dia<CR><Esc>")
+      local first = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]
+      press("<C-c>")
+      return first
+    end
+    assert.are.equal("Check new", draft(4))
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "changed" })
+    assert.are.equal("/dia", draft(4))
+    vim.api.nvim_buf_set_name(buf, vim.fn.getcwd() .. "/old.lua")
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "old" })
+    assert.are.equal("/dia", draft(3))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
   -- Use legacy comments here so card rendering also exercises existing review files.
   local function save_comments(fields)
     local store = require("locoreview.store")
@@ -280,6 +302,40 @@ describe("PR review", function()
         assert.are.equal(6, highlights["@keyword.lua"][4].end_col)
       end
     end
+  end)
+  it("paints distant source rows on scroll and avoids duplicate marks on return", function()
+    local lines = files[1].hunks[1].lines
+    for i = 3, 2000 do
+      lines[i] = { type = "add", text = "+local x = " .. i, new_line = i }
+    end
+    pr.refresh()
+    local ns = vim.api.nvim_create_namespace("locoreview.pr")
+    local function marks(row)
+      local groups = {}
+      for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, ns, { row - 1, 0 }, { row - 1, -1 }, { details = true })) do
+        table.insert(groups, mark[4].hl_group or "gutter")
+      end
+      return groups
+    end
+    local function jump(row)
+      vim.api.nvim_win_set_cursor(0, { row, 0 })
+      vim.cmd("normal! zz")
+      vim.cmd("redraw")
+      assert(vim.wait(500, function() return #marks(row) > 0 end))
+    end
+    local first = marks(6)
+    assert.is_true(vim.tbl_contains(first, "LocoReviewAdd"))
+    assert.are.same({}, marks(1500))
+    jump(1500)
+    assert.are.same(first, marks(1500))
+    assert.are.same({}, marks(750))
+    jump(6)
+    assert.are.same(first, marks(6))
+    -- Closing a fold can expose new lines without moving the cursor or scrolling.
+    vim.cmd("1,1900fold")
+    vim.cmd("redraw")
+    assert(vim.wait(500, function() return #marks(1902) > 0 end))
+    assert.are.same({}, marks(750))
   end)
   it("highlights only the changed characters in a replacement with multibyte text", function()
     local lines = files[1].hunks[1].lines

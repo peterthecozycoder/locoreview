@@ -190,9 +190,10 @@ end
 local function candidates_for(view)
   local ctx, files = view.ctx, view.full
   local err
-  local candidates, seen = vim.list_slice(files), {}
+  local candidates, seen, index_paths = vim.list_slice(files), {}, {}
   for _, file in ipairs(files) do
     seen[file.file] = true
+    if not view.rev.base and not file.untracked then table.insert(index_paths, file.file) end
     local old = file.old_file
     if old ~= file.file and view.records[old] and view.records[old].present and not view.records[file.file] then
       view.sources[file.file] = old
@@ -205,7 +206,7 @@ local function candidates_for(view)
   end
   local present
   if not view.rev.base then
-    present, err = tracked_paths(ctx, vim.list_extend(vim.tbl_keys(seen), missing))
+    present, err = tracked_paths(ctx, vim.list_extend(index_paths, missing))
     if not present then return nil, err end
     view.tracked = present
   else
@@ -255,7 +256,8 @@ function M.capture(ctx, previous, whitespace)
   local rev, err = comparison(ctx)
   if not rev then return nil, err end
   local files
-  files, err = diff.parse(rev.base, rev.head, whitespace)
+  local prior = previous and previous.whitespace == whitespace and previous.full or nil
+  files, err = diff.parse(rev.base, rev.head, whitespace, ctx.root, prior)
   if not files then return nil, err end
   local key = sha(table.concat({ ctx.review_file, rev.branch, ctx.base or "" }, "\0"))
   local dir = ctx.dir .. "/reviews/" .. key
@@ -273,12 +275,12 @@ function M.capture(ctx, previous, whitespace)
     local cache = previous and previous.dir == dir and previous.targets or {}
     for _, file in ipairs(view.candidates) do
       local path = file.file
-      view.targets[path], err = checkout_target(ctx, file, cache[path], view.tracked)
+      view.targets[path], err = checkout_target(ctx, file, file.target or cache[path], view.tracked)
       if not view.targets[path] then return files, err end
       view.targets[path].untracked = file.untracked
     end
     if #files > 0 then
-      local check = diff.parse(nil, rev.head, whitespace)
+      local check = diff.parse(nil, rev.head, whitespace, ctx.root, files)
       if not check or #check ~= #files then return files, stale end
       for i, file in ipairs(files) do
         if file.diff_hash ~= check[i].diff_hash then return files, stale end

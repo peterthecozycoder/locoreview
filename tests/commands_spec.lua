@@ -2,6 +2,7 @@ local press = require("tests.helpers").press
 
 describe("review commands", function()
   local path, source
+  local ns = vim.api.nvim_create_namespace("test.review.diagnostics")
   before_each(function()
     path = vim.fn.tempname()
     require("locoreview").setup({ review_file = path, keymaps = false })
@@ -11,6 +12,7 @@ describe("review commands", function()
   end)
   after_each(function()
     vim.cmd("stopinsert")
+    vim.diagnostic.reset(ns)
     for _, win in ipairs(vim.api.nvim_list_wins()) do
       if vim.api.nvim_win_get_config(win).relative ~= "" then vim.api.nvim_win_close(win, true) end
     end
@@ -76,6 +78,44 @@ describe("review commands", function()
     vim.api.nvim_buf_set_lines(0, 0, 1, false, { "A range comment" })
     press("<C-s>")
     local item = require("locoreview.store").load(path)[1]
+    assert.are.equal(2, item.line)
+    assert.are.equal(4, item.end_line)
+  end)
+  it("inserts the line diagnostic and optional fix without saving or editing the source", function()
+    require("locoreview.config").setup({
+      review_file = path,
+      builtin_comment_templates = false,
+      diagnostic_fixes = { ["Ruff:ANN001"] = "Add a type annotation." },
+    })
+    local buf = vim.api.nvim_get_current_buf()
+    local tick = vim.api.nvim_buf_get_changedtick(buf)
+    vim.diagnostic.set(ns, buf, {
+      { lnum = 3, col = 0, message = "Unrelated" },
+      { lnum = 4, col = 0, source = "Ruff", code = "ANN001", message = "Missing type for `request`" },
+    })
+    vim.cmd("ReviewAdd")
+    require("tests.helpers").keys("iPlease check /dia<CR> Thanks<Esc>")
+    assert.are.equal(0, vim.fn.filereadable(path))
+    press("<C-s>")
+    local item = require("locoreview.store").load(path)[1]
+    assert.are.equal(
+      "Please check Ruff [ANN001] Missing type for `request`\n\nAdd a type annotation. Thanks",
+      item.issue
+    )
+    assert.are.equal(5, item.line)
+    assert.are.equal(tick, vim.api.nvim_buf_get_changedtick(buf))
+  end)
+  it("offers each overlapping diagnostic once for a range", function()
+    vim.diagnostic.set(ns, 0, {
+      { lnum = 0, end_lnum = 2, col = 0, message = "Overlapping" },
+      { lnum = 3, col = 0, source = "ts", code = 123, message = "First line\nSecond line" },
+      { lnum = 4, col = 0, message = "Outside" },
+    })
+    vim.cmd("2,4ReviewAdd")
+    require("tests.helpers").keys("i/diagnostic<CR><Down><CR><CR>/<CR><Down><Down><CR><Esc>")
+    press("<C-s>")
+    local item = require("locoreview.store").load(path)[1]
+    assert.are.equal("ts [123] First line\nSecond line\nOverlapping", item.issue)
     assert.are.equal(2, item.line)
     assert.are.equal(4, item.end_line)
   end)

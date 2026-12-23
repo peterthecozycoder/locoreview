@@ -19,6 +19,15 @@ describe("review config", function()
     assert.is_nil(config.normalize({ collapse_reviewed = "yes" }))
   end)
 
+  it("accepts diagnostic fixes keyed by source and code", function()
+    local fixes = { ["Ruff:ANN001"] = "Annotate the argument." }
+    assert.are.same({}, config.normalize({}).diagnostic_fixes)
+    assert.are.same(fixes, config.normalize({ diagnostic_fixes = fixes }).diagnostic_fixes)
+    assert.is_nil(config.normalize({ diagnostic_fixes = false }))
+    assert.is_nil(config.normalize({ diagnostic_fixes = { ANN001 = "Missing source" } }))
+    assert.is_nil(config.normalize({ diagnostic_fixes = { ["Ruff:ANN001"] = true } }))
+  end)
+
   it("appends custom comment templates after the built-ins by default", function()
     local defaults = config.normalize({})
     assert.is_true(defaults.builtin_comment_templates)

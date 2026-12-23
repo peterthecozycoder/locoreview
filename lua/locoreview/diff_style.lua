@@ -187,28 +187,35 @@ function M.excerpt(buf, ns, path, lines)
   if #lines > 0 then pcall(highlight_side, buf, ns, path, lines, vim.fn.range(2, #lines + 1)) end
 end
 
-function M.syntax(buf, ns, rendered)
-  local row = 1
-  while row <= #rendered.lines do
+-- Include nearby source for multiline captures, but only mark this page.
+local function syntax(buf, ns, rendered, first, last)
+  local row = first
+  while row > first - 32 and rendered.numbers[row - 1] and not rendered.layout.hints[row] do
+    row = row - 1
+  end
+  while row <= last do
     if not rendered.numbers[row] then
       row = row + 1
     else
       local old, new, old_rows, new_rows = {}, {}, {}, {}
       local old_path, new_path
       local start = row
-      while rendered.numbers[row] and (row == start or not rendered.layout.hints[row]) do
+      while row <= last + 32 and rendered.numbers[row] and (row == start or not rendered.layout.hints[row]) do
         local pair = rendered.numbers[row]
         local path = rendered.layout.rows[row].file
         local text = rendered.lines[row]:sub(2)
+        local visible = row >= first and row <= last
         if pair[1] ~= "" then
           table.insert(old, text)
-          if pair[2] == "" then
+          if visible and pair[2] == "" then
             old_rows[#old], old_path = row, path
           end
         end
         if pair[2] ~= "" then
           table.insert(new, text)
-          new_rows[#new], new_path = row, path
+          if visible then
+            new_rows[#new], new_path = row, path
+          end
         end
         row = row + 1
       end
@@ -240,6 +247,22 @@ function M.header(buf, ns, row, ctx)
   end
 end
 
+local function paint_page(buf, ns, rendered, columns, first, last)
+  for i = first, last do
+    local pair = rendered.numbers[i]
+    if pair then
+      local kind = pair[1] == "" and "LocoReviewAdd" or pair[2] == "" and "LocoReviewDelete"
+      if kind then background(buf, ns, i - 1, kind) end
+      local text = columns:format(rendered.layout.contexts[i].unchanged and "" or pair[1], pair[2])
+      vim.api.nvim_buf_set_extmark(buf, ns, i - 1, 0, {
+        virt_text = { { text, kind and kind .. "Gutter" or "LineNr" } },
+        virt_text_pos = "inline",
+      })
+    end
+  end
+  syntax(buf, ns, rendered, first, last)
+end
+
 function M.paint(buf, ns, rendered)
   local digits = rendered.digits
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
@@ -249,19 +272,9 @@ function M.paint(buf, ns, rendered)
       virt_lines_above = true,
     })
   end
-  local columns = "%" .. digits .. "s %" .. digits .. "s │ "
-  for row, pair in pairs(rendered.numbers) do
-    local gutter = pair[1] == "" and "LocoReviewAddGutter" or pair[2] == "" and "LocoReviewDeleteGutter" or "LineNr"
-    vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
-      virt_text = { { columns:format(rendered.layout.contexts[row].unchanged and "" or pair[1], pair[2]), gutter } },
-      virt_text_pos = "inline",
-    })
-  end
   for _, entry in ipairs(rendered.highlights) do
     local row, group = entry[1], entry[2]
-    if group == "DiffAdd" or group == "DiffDelete" then
-      background(buf, ns, row, "LocoReview" .. group:sub(5))
-    elseif group == "LocoReviewFile" then
+    if group == "LocoReviewFile" then
       M.header(buf, ns, row, rendered.layout.contexts[row + 1])
     elseif group == "LocoReviewHunk" then
       background(buf, ns, row, group)
@@ -281,7 +294,28 @@ function M.paint(buf, ns, rendered)
     end
   end
   M.replacements(buf, ns, rendered)
-  M.syntax(buf, ns, rendered)
+  -- A new file can be a single enormous hunk. Bound work by buffer rows
+  -- and share painted pages between splits until the layout is replaced.
+  local columns = "%" .. digits .. "s %" .. digits .. "s │ "
+  local painted, size = {}, 128
+  return function()
+    local row = math.max(1, vim.fn.line("w0") - 16)
+    local bottom = math.min(#rendered.lines, vim.fn.line("w$") + 16)
+    while row <= bottom do
+      local folded = vim.fn.foldclosedend(row)
+      if folded >= row then
+        row = folded + 1
+      else
+        local first = row - (row - 1) % size
+        local last = math.min(first + size - 1, #rendered.lines)
+        if not painted[first] then
+          painted[first] = true
+          paint_page(buf, ns, rendered, columns, first, last)
+        end
+        row = last + 1
+      end
+    end
+  end
 end
 
 return M
